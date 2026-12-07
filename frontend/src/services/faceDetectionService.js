@@ -1,4 +1,5 @@
 import * as faceapi from "face-api.js";
+import { hasUsableEyePose } from "../utils/eyeAspectRatio";
 import { EXPRESSION_LABELS, MONITORING_THRESHOLDS } from "../config/monitoringConfig";
 
 export function extractLandmarkGroups(landmarks) {
@@ -81,6 +82,7 @@ export async function detectFaces(input, { includeLandmarks = false, includeExpr
     box,
     frameSize,
     landmarks: landmarkGroups,
+    eyePoseUsable: landmarkGroups ? hasUsableEyePose(landmarkGroups) : null,
     landmarkError: landmarkPipelineFailed || (includeLandmarks && !landmarkGroups)
       ? "The landmark model did not return valid 68-point coordinates. Expression monitoring remains available."
       : null,

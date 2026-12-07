@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DROWSINESS_CONFIG as config } from "../config/drowsinessConfig";
+import { MONITORING_THRESHOLDS } from "../config/monitoringConfig";
 import { calculateEyeMetrics } from "../utils/eyeAspectRatio";
 import { buildEyeCalibration, median } from "../utils/calibrationUtils";
 
@@ -33,19 +34,32 @@ export default function useEyeCalibration({ sessionId, sessionActive, cameraEnab
     return true;
   }, [sessionActive, cameraEnabled]);
 
-  const observe = useCallback((observation) => {
+  const observe = useCallback((observation, { inferenceDurationMs = 0 } = {}) => {
     const current = data.current;
     if (!["open", "natural", "closed"].includes(current.stage)) return;
     const metrics = calculateEyeMetrics(observation?.landmarks);
     const timestamp = observation?.timestamp;
-    if (!metrics.valid || !Number.isFinite(timestamp) || observation.detectionConfidence < 0.6 || observation.status !== "face-detected" || observation.quality !== "usable") {
-      if (["open", "natural", "closed"].includes(current.stage)) cancel("Calibration stopped because a reliable single-face observation was lost.");
+    if (!Number.isFinite(timestamp) || !Number.isFinite(observation.detectionConfidence)
+      || observation.detectionConfidence < MONITORING_THRESHOLDS.minimumFaceConfidence
+      || observation.status !== "face-detected" || observation.faceCount !== 1 || observation.quality !== "usable") {
+      cancel("Calibration stopped because a reliable single-face observation was lost.");
       return;
     }
+    if (current.startedAt === null) current.lastAt = null;
+    const gap = current.lastAt === null ? null : timestamp - current.lastAt;
+    if (inferenceDurationMs >= config.maximumObservationGapMs || (gap !== null && (gap <= 0 || gap > config.maximumObservationGapMs))) {
+      current.stage = "failed";
+      setState((state) => ({ ...state, status: "rejected", stage: "failed", message: "Calibration observations were interrupted. Try again when the camera feed is steady." }));
+      return;
+    }
+    current.lastAt = timestamp;
     if (current.startedAt === null) current.startedAt = timestamp;
-    if (current.stage === "open" && metrics.combined > 0.12) current.open.push(metrics.combined);
-    else if (current.stage === "natural" && metrics.combined > 0.12) current.natural.push(metrics.combined);
-    else if (current.stage === "closed" && metrics.combined < current.calibration?.openBaseline * 0.8) current.closed.push(metrics.combined);
+    // Blinks can count toward natural sampling cadence, while the open baseline uses open-eye samples.
+    if (metrics.valid && observation.eyePoseUsable !== false) {
+      if (current.stage === "open" && metrics.combined > 0.12) current.open.push(metrics.combined);
+      else if (current.stage === "natural") current.natural.push(metrics.combined);
+      else if (current.stage === "closed" && Math.max(metrics.left, metrics.right) < current.calibration?.openBaseline * 0.8) current.closed.push(metrics.combined);
+    }
 
     if (current.stage === "open" && timestamp - current.startedAt >= config.calibrationOpenDurationMs) {
       if (current.open.length < config.calibrationMinimumOpenSamples) {
@@ -58,7 +72,7 @@ export default function useEyeCalibration({ sessionId, sessionActive, cameraEnab
       setState((state) => ({ ...state, stage: "natural", observationCount: current.open.length, message: "Keep looking comfortably toward the camera and blink naturally for two seconds." }));
     } else if (current.stage === "natural" && timestamp - current.startedAt >= config.calibrationNaturalDurationMs) {
       const openMad = median(current.open.map((value) => Math.abs(value - median(current.open))));
-      if (current.natural.length < config.calibrationMinimumOpenSamples || openMad > config.calibrationMaximumMad) {
+      if (current.natural.length < config.calibrationMinimumNaturalSamples || openMad > config.calibrationMaximumMad) {
         current.stage = "failed";
         setState((state) => ({ ...state, status: "rejected", stage: "failed", observationCount: current.open.length + current.natural.length, message: "Calibration observations were insufficient or unstable. Try again with a steady, well-lit view." }));
         return;
@@ -77,7 +91,7 @@ export default function useEyeCalibration({ sessionId, sessionActive, cameraEnab
       const calibration = measured.valid ? measured : buildEyeCalibration({ openSamples: current.open });
       current.stage = calibration.valid ? "complete" : "failed";
       current.calibration = calibration.valid ? calibration : null;
-      const usedFallback = !measured.valid && calibration.valid;
+      const usedFallback = calibration.valid && calibration.mode === "open-relative";
       setState({ status: calibration.valid ? "calibrated" : "rejected", stage: current.stage, calibration: current.calibration, observationCount: current.open.length + current.natural.length + current.closed.length, message: usedFallback ? "Closed-eye samples were not reliably separated; a personal relative threshold based on open-eye observations is active." : calibration.valid ? "Personal eye calibration completed." : "Open and closed observations did not separate reliably. The experimental default threshold will be used." });
     }
   }, [cancel]);

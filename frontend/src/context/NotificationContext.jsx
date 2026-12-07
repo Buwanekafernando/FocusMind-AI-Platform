@@ -9,9 +9,10 @@ export function NotificationProvider({ children }) {
   const [state, setState] = useState(() => manager.snapshot());
   const [toast, setToast] = useState(null);
   const [audioEnabled, setAudioEnabled] = useState(false);
-  const [audioStatus, setAudioStatus] = useState("not-enabled");
+  const [audioStatus, setAudioStatus] = useState("Enable audio to hear alarms");
   const [audioPlayedCount, setAudioPlayedCount] = useState(0);
   const audioEnabledRef = useRef(false);
+  const previewVersion = useRef(0);
   const toastTimer = useRef(null);
   const toastPriority = useRef(null);
   const sync = useCallback((next, showToast = false) => {
@@ -48,35 +49,47 @@ export function NotificationProvider({ children }) {
     }
   }, [audioService]);
   const disableAudio = useCallback(() => {
+    previewVersion.current += 1;
     audioEnabledRef.current = false; audioService.disable();
-    setAudioEnabled(false); setAudioStatus("disabled");
+    setAudioEnabled(false); setAudioStatus("Muted");
   }, [audioService]);
   const setAudioVolume = useCallback((value) => {
     const next = Math.min(0.3, Math.max(0, Number(value)));
     audioService.setVolume(next);
     return call("updatePreferences", { audioVolume: next });
   }, [audioService, call]);
+  const playAudio = useCallback(async (eventId, kind) => {
+    try {
+      const played = await audioService.play(eventId, { kind });
+      if (played) setAudioStatus(kind === "test" ? "Ready. Test alarm started." : "Ready");
+      else if (kind === "test") setAudioStatus("Test sound unavailable. Check the volume or wait for the current sound to end.");
+      return played;
+    } catch (error) {
+      setAudioStatus(error instanceof Error ? `Audio playback failed. ${error.message}` : "Audio playback failed.");
+      return false;
+    }
+  }, [audioService]);
   const playDrowsinessAudio = useCallback(async (eventId) => {
     const preferences = manager.preferences;
     if (!audioEnabledRef.current || !preferences.enabled || !preferences.drowsiness || !preferences.drowsinessAudioAllowed) return false;
-    const played = await audioService.play(eventId, { kind: "drowsiness" });
+    const played = await playAudio(eventId, "drowsiness");
     if (played) setAudioPlayedCount((count) => count + 1);
     return played;
-  }, [audioService, manager]);
+  }, [manager, playAudio]);
   const playTimerAudio = useCallback(async (eventId) => {
     const preferences = manager.preferences;
     if (!audioEnabledRef.current || !preferences.enabled || !preferences.timerSoundsAllowed) return false;
-    const played = await audioService.playTimer(eventId);
-    if (played) setAudioPlayedCount((count) => count + 1);
-    return played;
-  }, [audioService, manager]);
+    return playAudio(eventId, "timer");
+  }, [manager, playAudio]);
   const playTestSound = useCallback(async () => {
-    if (!audioEnabledRef.current && !(await enableAudio())) return false;
-    const played = await audioService.play(`audio-test-${Date.now()}`, { force: true, kind: "test" });
-    setAudioStatus(played ? "Test sound played." : "Test sound could not be played.");
-    return played;
-  }, [audioService, enableAudio]);
-  const stopDrowsinessAudio = useCallback(() => audioService.stopDrowsiness(), [audioService]);
+    const version = ++previewVersion.current;
+    if (!(await enableAudio()) || version !== previewVersion.current) return false;
+    return playAudio(null, "test");
+  }, [enableAudio, playAudio]);
+  const stopDrowsinessAudio = useCallback((options) => {
+    if (options?.includeTest) previewVersion.current += 1;
+    audioService.stopDrowsiness(options);
+  }, [audioService]);
   const actions = useMemo(() => ({
     ingest: (event) => call("ingest", event),
     startSession: (...args) => call("startSession", ...args),
@@ -92,7 +105,7 @@ export function NotificationProvider({ children }) {
     reportFeedback: (...args) => call("reportFeedback", ...args),
     reportAudio: (...args) => call("reportAudio", ...args),
     clearHistory: (...args) => call("clearHistory", ...args),
-    reset: () => { window.clearTimeout(toastTimer.current); toastPriority.current = null; setToast(null); audioEnabledRef.current = false; audioService.disable(); setAudioEnabled(false); setAudioPlayedCount(0); return call("reset"); },
+    reset: () => { window.clearTimeout(toastTimer.current); toastPriority.current = null; setToast(null); audioEnabledRef.current = false; audioService.disable(); setAudioEnabled(false); setAudioStatus("Enable audio to hear alarms"); setAudioPlayedCount(0); return call("reset"); },
     clearToast: () => { toastPriority.current = null; setToast(null); },
     enableAudio, disableAudio, playDrowsinessAudio, playTimerAudio, playTestSound, setAudioVolume, stopDrowsinessAudio,
   }), [audioService, call, disableAudio, enableAudio, playDrowsinessAudio, playTestSound, playTimerAudio, setAudioVolume, stopDrowsinessAudio]);
@@ -105,7 +118,7 @@ export function NotificationProvider({ children }) {
     }, 1000);
     return () => { window.clearInterval(timer); window.clearTimeout(toastTimer.current); };
   }, [manager, sync]);
-  useEffect(() => () => { audioEnabledRef.current = false; audioService.close(); }, [audioService]);
+  useEffect(() => () => { audioEnabledRef.current = false; previewVersion.current += 1; void audioService.close().catch(() => {}); }, [audioService]);
 
   const value = useMemo(() => ({ ...state, toast, audioEnabled, audioStatus, audioPlayedCount, ...actions }), [state, toast, audioEnabled, audioStatus, audioPlayedCount, actions]);
   return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;

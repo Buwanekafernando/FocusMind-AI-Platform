@@ -53,12 +53,10 @@ export default function CameraEmotion() {
   const user = useContext(AuthContext)?.user ?? null;
   const recommendations = useNotifications();
   const { ingest: ingestRecommendation, reportAudio: reportRecommendationAudio, updateMonitoring: updateMonitoringRecommendation } = recommendations;
-  const notificationsEnabled = recommendations.preferences.enabled && recommendations.preferences.drowsiness;
   const [cameraConsentEpoch, setCameraConsentEpoch] = useState(null);
   const [stats, setStats] = useState(null);
   const [cameraWasUsed, setCameraWasUsed] = useState(false);
   const [showLandmarkOverlay, setShowLandmarkOverlay] = useState(false);
-  const [currentAlert, setCurrentAlert] = useState(null);
   const [timerConfig, setTimerConfig] = useState({ ...DEFAULT_SESSION_CONFIG });
   const stopMonitoringRef = useRef(() => {});
   const requireResume = useCallback(() => { setCameraConsentEpoch(null); setShowLandmarkOverlay(false); }, []);
@@ -76,13 +74,12 @@ export default function CameraEmotion() {
   const audioRef = useRef(null);
   const drowsinessRef = useRef(null);
   const handleDrowsinessAlert = useCallback(async (event) => {
-    if (notificationsEnabled) setCurrentAlert(event);
     ingestRecommendation({ id: event.id, type: "PROLONGED_EYE_CLOSURE", source: "drowsiness-monitor", sessionId: event.sessionId, timestamp: event.timestamp, severity: event.repeated ? "high" : "warning", metadata: { repeated: event.repeated === true, closureDurationMs: event.closureDurationMs } });
+    recordDrowsinessEvent();
     const played = await audioRef.current?.play(event.id) ?? false;
     reportRecommendationAudio(event.id, played);
     drowsinessRef.current?.markAlert(event.id, played);
-    recordDrowsinessEvent();
-  }, [ingestRecommendation, reportRecommendationAudio, notificationsEnabled, recordDrowsinessEvent]);
+  }, [ingestRecommendation, reportRecommendationAudio, recordDrowsinessEvent]);
   const calibration = useEyeCalibration({ sessionId: session.sessionId, sessionActive: active, cameraEnabled: cameraConsent });
   const drowsiness = useDrowsinessMonitoring({
     sessionId: session.sessionId,
@@ -90,6 +87,7 @@ export default function CameraEmotion() {
     cameraEnabled: cameraConsent,
     calibration: calibration.calibration,
     onAlertEvent: handleDrowsinessAlert,
+    onAlarmEnd: recommendations.stopDrowsinessAudio,
   });
   useEffect(() => { drowsinessRef.current = drowsiness; }, [drowsiness]);
   const observeCalibration = calibration.observe;
@@ -119,6 +117,19 @@ export default function CameraEmotion() {
     return () => { window.removeEventListener("auth:expired", stopForLogout); window.removeEventListener("auth:logout", stopForLogout); };
   }, []);
   const { videoRef, ...monitoring } = cameraHook;
+  const currentAlert = drowsiness.alarm;
+  const alarmNotification = currentAlert && recommendations.notifications.find((item) => item.sourceEventId === currentAlert.id);
+  const alarmDismissed = Boolean(alarmNotification?.dismissed);
+  const alarmId = currentAlert?.id;
+  const dismissEyeAlarm = drowsiness.dismissEvent;
+  const stopAlarm = audio.stop;
+  useEffect(() => {
+    if (alarmDismissed && alarmId) {
+      stopAlarm();
+      dismissEyeAlarm(alarmId);
+    }
+  }, [alarmDismissed, alarmId, dismissEyeAlarm, stopAlarm]);
+
   const sessionStats = stats ?? session.stats;
   const summary = session.summary;
   const monitoringActive = active && cameraConsent && monitoring.cameraStatus === "active" && !["paused", "unavailable"].includes(monitoring.monitoringStatus);
@@ -129,7 +140,7 @@ export default function CameraEmotion() {
     updateMonitoringRecommendation({ status: qualityStatus, optedIn: cameraConsent, timestamp: Date.now() });
   }, [active, cameraConsent, drowsiness.monitoringAvailability, drowsiness.monitoringQuality, monitoring.monitoringStatus, updateMonitoringRecommendation]);
 
-  const begin = (config) => { setStats(null); setCurrentAlert(null); calibration.reset(); drowsiness.reset(); setCameraWasUsed(false); setCameraConsentEpoch(null); setShowLandmarkOverlay(false); if (config) setTimerConfig(validateSessionConfig(config, timerConfig)); study.start(config); };
+  const begin = (config) => { setStats(null); calibration.reset(); drowsiness.reset(); setCameraWasUsed(false); setCameraConsentEpoch(null); setShowLandmarkOverlay(false); if (config) setTimerConfig(validateSessionConfig(config, timerConfig)); study.start(config); };
   const pauseSession = () => { calibration.cancel("Session paused. Calibration stopped."); drowsiness.pause(); setCameraConsentEpoch(null); setShowLandmarkOverlay(false); study.pause(); };
   const resumeSession = () => { study.resume(); };
   const grantCameraConsent = (consented) => {
@@ -164,7 +175,7 @@ export default function CameraEmotion() {
     }
     setCameraConsentEpoch(null);
     setShowLandmarkOverlay(false);
-    setCurrentAlert(null);
+    drowsiness.pause();
   };
   const elapsed = active ? study.snapshot.currentIntervalElapsedMs : (study.snapshot.record?.active_focus_seconds ?? 0) * 1000;
 
@@ -247,11 +258,14 @@ export default function CameraEmotion() {
         {drowsiness.monitoringAvailability === "unavailable" && <p>{MONITORING_MESSAGES.uncertain} Eye closure measurements are unavailable until one face and valid landmarks are visible.</p>}
         {drowsiness.monitoringAvailability === "limited" && <p>{drowsiness.monitoringQuality === "warming-up" ? "Warming up eye observation frequency. Closure alerts are suspended until sampling is adequate." : "Sampling continuity is insufficient; blink-duration and drowsiness classification are suspended."}</p>}
         <dl className="monitoring-stats">
+          <div><dt>Eye state</dt><dd>{{ open: "Open", closed: "Closed" }[drowsiness.eyeState] ?? "Unavailable"}</dd></div>
+          <div><dt>Alarm status</dt><dd>{currentAlert && !alarmDismissed ? "Active" : drowsiness.eyeState === "closed" ? "Monitoring closure" : "Idle"}</dd></div>
+          <div><dt>Calibration status</dt><dd>{calibration.status.replaceAll("-", " ")}</dd></div>
           <div><dt>Left eye EAR</dt><dd>{drowsiness.leftEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>Right eye EAR</dt><dd>{drowsiness.rightEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>Combined EAR</dt><dd>{drowsiness.combinedEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>Active EAR threshold</dt><dd>{calibration.calibration?.threshold?.toFixed(3) ?? DROWSINESS_CONFIG.initialEarThreshold.toFixed(2)} {calibration.calibration ? "(personal)" : "(experimental default)"}</dd></div>
-          <div><dt>Eye closure duration</dt><dd>{drowsiness.closureDurationMs ? displayTime(drowsiness.closureDurationMs) : "0s"}</dd></div>
+          <div><dt>Eye closure duration</dt><dd>{(drowsiness.closureDurationMs / 1000).toFixed(1)} s</dd></div>
           <div><dt>Eye closure percentage</dt><dd>{drowsiness.eyeClosurePercentage === null ? "Insufficient valid coverage" : `${drowsiness.eyeClosurePercentage.toFixed(1)}% EAR-based proxy`}</dd></div>
           <div><dt>Rolling window coverage</dt><dd>{drowsiness.eyeWindowCoveragePercent.toFixed(1)}%</dd></div>
           <div><dt>Observation frequency</dt><dd>{drowsiness.observationFrequencyHz.toFixed(1)} Hz</dd></div>
@@ -272,12 +286,31 @@ export default function CameraEmotion() {
           {calibration.calibration && <button className="secondary-button" onClick={calibration.reset}>Reset calibration</button>}
         </section>
         <section className="alert-controls" aria-label="Audible alert controls">
-          <h3>Moderate audible alerts</h3>
-          <p>Alerts are requested only for a validated sustained bilateral eye closure. The visual alert remains available when audio is muted.</p>
-          {!audio.enabled ? <button className="secondary-button" disabled={!recommendations.preferences.drowsinessAudioAllowed} onClick={async () => { await audio.enable(); }}>Enable audible alerts</button> : <><label>Volume <input type="range" min="0" max="0.3" step="0.01" value={audio.volume} onChange={(event) => audio.setVolume(event.target.value)} /></label><button className="secondary-button" onClick={audio.test}>Test sound</button><button className="secondary-button" onClick={audio.disable}>Mute alerts</button></>}
-          <p role="status">Audio: {audio.status}. Audible alerts this session: {audio.playedCount}.</p>
+          <h3>Eye-closure alarm sound</h3>
+          <p>The alarm repeats after five seconds of validated eye closure. The visual warning is available with audio muted.</p>
+          <label>Alarm volume <input type="range" min="0" max="0.3" step="0.01" value={audio.volume} onChange={(event) => audio.setVolume(event.target.value)} /></label>
+          {!audio.enabled
+            ? <button className="secondary-button" disabled={!audio.allowed} onClick={audio.enable}>Enable alarm audio</button>
+            : <><button className="secondary-button" disabled={!audio.canTest} onClick={audio.test}>Test alarm sound</button><button className="secondary-button" onClick={audio.disable}>Mute audio</button></>}
+          <p role="status">Audio: {audio.status}</p>
         </section>
-        {currentAlert && recommendations.preferences.enabled && recommendations.preferences.drowsiness && <aside className="drowsiness-alert" role="alert"><strong>{currentAlert.repeated ? DROWSINESS_MESSAGES.rest : DROWSINESS_MESSAGES.sustained}</strong><div><button className="secondary-button" onClick={() => { const item = recommendations.notifications.find((notification) => notification.sourceEventId === currentAlert.id); if (item) recommendations.dismiss(item.id); drowsiness.dismissEvent(currentAlert.id); setCurrentAlert(null); }}>Dismiss</button><button className="secondary-button" onClick={() => { const item = recommendations.notifications.find((notification) => notification.sourceEventId === currentAlert.id); if (item) recommendations.reportFeedback(item.id, "not-sleepy"); drowsiness.reportIncorrect(currentAlert.id); study.recordIncorrectAlert(); setCurrentAlert(null); }}>Report incorrect alert</button></div></aside>}
+        {currentAlert && !alarmDismissed && <aside className="drowsiness-alert" role="alert">
+          <h3>Take a short break</h3>
+          <p>{currentAlert.repeated ? DROWSINESS_MESSAGES.rest : DROWSINESS_MESSAGES.sustained}</p>
+          <div>
+            <button className="secondary-button" onClick={() => {
+              audio.stop();
+              if (alarmNotification) recommendations.dismiss(alarmNotification.id);
+              drowsiness.dismissEvent(currentAlert.id);
+            }}>Dismiss alarm</button>
+            <button className="secondary-button" onClick={() => {
+              audio.stop();
+              if (alarmNotification) recommendations.reportFeedback(alarmNotification.id, "not-sleepy");
+              drowsiness.reportIncorrect(currentAlert.id);
+              study.recordIncorrectAlert();
+            }}>Report incorrect alert</button>
+          </div>
+        </aside>}
         {drowsiness.events.length > 0 && <div><h3>Temporary prolonged-closure events</h3><ul>{drowsiness.events.map((event) => <li key={event.id}>{new Date(event.timestamp).toLocaleTimeString()} · validated closure at least {displayTime(event.closureDurationMs)} · left/right EAR means {event.leftEarMean?.toFixed(3) ?? "—"}/{event.rightEarMean?.toFixed(3) ?? "—"} · {event.repeated ? "repeated event" : "single event"}{event.alertDismissed ? " · feedback recorded" : ""}</li>)}</ul></div>}
       </>}
     </section>}

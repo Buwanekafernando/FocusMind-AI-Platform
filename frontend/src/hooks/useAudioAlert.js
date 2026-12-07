@@ -5,8 +5,9 @@ export default function useAudioAlert({ active, allowed = true, volume: configur
   const { stopDrowsinessAudio, playDrowsinessAudio, audioEnabled, audioStatus, audioPlayedCount, enableAudio, playTestSound, setAudioVolume, disableAudio } = useNotifications();
 
   useEffect(() => {
-    if (!active) stopDrowsinessAudio();
-  }, [active, stopDrowsinessAudio]);
+    if (!active || !allowed) return undefined;
+    return () => stopDrowsinessAudio({ includeTest: true });
+  }, [active, allowed, stopDrowsinessAudio]);
 
   const play = async (eventId) => {
     if (!active || !allowed) return false;
@@ -14,12 +15,15 @@ export default function useAudioAlert({ active, allowed = true, volume: configur
   };
 
   return {
+    allowed,
     enabled: audioEnabled && allowed,
     volume: configuredVolume,
-    status: allowed ? audioStatus : "disabled in notification preferences",
+    status: !allowed ? "Disabled in notification preferences" : configuredVolume === 0 ? "Volume is zero" : audioStatus,
     playedCount: audioPlayedCount,
     enable: enableAudio,
-    test: playTestSound,
+    test: () => active && allowed && playTestSound(),
+    canTest: active && allowed,
+    stop: stopDrowsinessAudio,
     play,
     setVolume: setAudioVolume,
     disable: disableAudio,

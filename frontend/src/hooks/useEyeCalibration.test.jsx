@@ -17,7 +17,7 @@ describe("personal calibration workflow", () => {
     act(() => expect(result.current.start()).toBe(true));
     for (let timestamp = 0; timestamp <= 5000; timestamp += 200) act(() => result.current.observe(observation(timestamp)));
     expect(result.current.stage).toBe("natural");
-    for (let timestamp = 5200; timestamp <= 7200; timestamp += 200) act(() => result.current.observe(observation(timestamp)));
+    for (let timestamp = 5500; timestamp <= 7000; timestamp += 500) act(() => result.current.observe(observation(timestamp, timestamp === 6000 ? 0.08 : 0.3)));
     expect(result.current.stage).toBe("choose-closed");
     act(() => expect(result.current.finishOpenOnly()).toBe(true));
     expect(result.current).toMatchObject({ status: "calibrated", stage: "complete", calibration: { valid: true, mode: "open-relative" } });

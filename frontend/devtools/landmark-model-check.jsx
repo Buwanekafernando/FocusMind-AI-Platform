@@ -56,9 +56,13 @@ function runSyntheticClosureScenario() {
     }
   };
   feed(0, 1000, 0.3);
-  feed(1200, 3600, 0.08);
+  feed(1200, 6000, 0.08);
+  const beforeFiveSeconds = output.events.length;
+  feed(6200, 6200, 0.08);
+  const alarmAtFiveSeconds = Boolean(output.alarm);
+  feed(6400, 6400, 0.3);
   const calibration = buildEyeCalibration({ openSamples: Array(10).fill(0.3), closedSamples: Array(5).fill(0.08) });
-  return { label: "Synthetic landmarks only; no camera or model output", openEar: 0.3, closedEar: 0.08, achievedHz: output.observationFrequencyHz, state: output.drowsinessState, eventCount: output.events.length, calibration };
+  return { label: "Synthetic landmarks only; no camera or model output", openEar: 0.3, closedEar: 0.08, achievedHz: output.observationFrequencyHz, beforeFiveSeconds, alarmAtFiveSeconds, alarmAfterReopening: Boolean(output.alarm), eventCount: output.events.length, calibration };
 }
 
 function runSyntheticNotificationScenario() {
@@ -69,7 +73,7 @@ function runSyntheticNotificationScenario() {
   const eyeReminder = manager.snapshot().notifications.find((item) => item.category === "eye-relaxation");
   if (eyeReminder) manager.snooze(eyeReminder.id, 5, now);
   now = 25 * 60_000; manager.tick(now);
-  const drowsiness = manager.ingest({ id: "synthetic-prolonged-eye-closure", type: "PROLONGED_EYE_CLOSURE", source: "synthetic-diagnostic-event", sessionId: "synthetic-phase5-session", timestamp: now, severity: "warning", metadata: { repeated: true, closureDurationMs: 2200 } });
+  const drowsiness = manager.ingest({ id: "synthetic-prolonged-eye-closure", type: "PROLONGED_EYE_CLOSURE", source: "synthetic-diagnostic-event", sessionId: "synthetic-phase5-session", timestamp: now, severity: "warning", metadata: { repeated: true, closureDurationMs: 5000 } });
   manager.reportAudio("synthetic-prolonged-eye-closure", false);
   if (drowsiness) manager.reportFeedback(drowsiness.id, "intentional-closure", now);
   const duplicateSuppressed = manager.ingest({ id: "synthetic-prolonged-eye-closure", type: "PROLONGED_EYE_CLOSURE", source: "synthetic-diagnostic-event", sessionId: "synthetic-phase5-session", timestamp: now, metadata: { repeated: true } }) === null;

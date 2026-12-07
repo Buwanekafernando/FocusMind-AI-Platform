@@ -6,21 +6,17 @@ import { MONITORING_THRESHOLDS } from "../config/monitoringConfig";
 
 const validStatuses = new Set(["face-detected"]);
 
-export function classifyEyeState(metrics, threshold, previousState = "unavailable", hysteresis = config.eyeOpenHysteresis) {
-  if (!metrics?.valid || !Number.isFinite(metrics.combined) || !Number.isFinite(threshold)) return "uncertain";
+export function classifyEyeState(metrics, threshold) {
+  if (!metrics?.valid || !Number.isFinite(metrics.left) || !Number.isFinite(metrics.right) || !Number.isFinite(threshold)) return "uncertain";
   const leftClosed = metrics.left < threshold;
   const rightClosed = metrics.right < threshold;
-  if (leftClosed && rightClosed) return "closed";
   if (leftClosed !== rightClosed) return "uncertain";
-  if (metrics.combined >= threshold + hysteresis) return "open";
-  if (previousState === "closed" && metrics.combined < threshold + hysteresis) return "closed";
-  if (previousState === "open" && metrics.combined >= threshold) return "open";
-  return "uncertain";
+  return leftClosed ? "closed" : "open";
 }
 
 const initialOutput = (status = "inactive") => ({
   monitoringAvailability: status,
-  eyeState: status === "inactive" ? "unavailable" : "uncertain",
+  eyeState: "unavailable",
   drowsinessState: status === "inactive" ? "inactive" : status === "limited" ? "monitoring-limited" : "monitoring-unavailable",
   leftEar: null, rightEar: null, combinedEar: null, earThreshold: null, closureDurationMs: 0,
   eyeClosurePercentage: null, eyeWindowCoveragePercent: 0, observationFrequencyHz: 0,
@@ -89,6 +85,9 @@ export class DrowsinessDetectionService {
   observe(result, { threshold = this.settings.initialEarThreshold, calibrationStatus = "threshold-based", inferenceDurationMs = null } = {}) {
     if (this.paused) return this.snapshot();
     const timestamp = result?.timestamp;
+    if (Number.isFinite(inferenceDurationMs) && inferenceDurationMs >= this.settings.maximumObservationGapMs) {
+      return this.#unavailable(timestamp, "unavailable", "stale-observation");
+    }
     const faceValid = Number.isFinite(timestamp)
       && validStatuses.has(result?.status)
       && result.faceCount === 1
@@ -96,7 +95,9 @@ export class DrowsinessDetectionService {
       && result.detectionConfidence >= MONITORING_THRESHOLDS.minimumFaceConfidence
       && result.quality === "usable"
       && result.landmarks;
-    if (!faceValid) return this.#unavailable(timestamp, result?.status === "multiple-faces" ? "multiple-faces" : "unavailable");
+    if (!faceValid) return this.#unavailable(timestamp, result?.status === "multiple-faces" ? "multiple-faces" : "unavailable", result?.quality ?? result?.status);
+
+    if (result.eyePoseUsable === false) return this.#unavailable(timestamp, "unavailable", "face-angle");
 
     const eyes = calculateEyeMetrics(result.landmarks, { maximumAsymmetry: this.settings.maximumEyeAsymmetry });
     if (!eyes.valid) return this.#unavailable(timestamp, "unavailable", eyes.reason);
@@ -104,7 +105,8 @@ export class DrowsinessDetectionService {
     const previous = this.lastValid;
     const gap = previous ? timestamp - previous.timestamp : null;
     const continuous = Number.isFinite(gap) && gap > 0 && gap <= this.settings.maximumObservationGapMs;
-    if (previous && !continuous) {
+    if (previous && (gap <= 0 || !Number.isFinite(gap))) return this.#unavailable(timestamp, "unavailable", "invalid-observation-time");
+    if (previous && (!continuous || threshold !== this.output.earThreshold)) {
       this.closureStart = null;
       this.closureSamples = [];
       this.eventForClosure = null;
@@ -119,8 +121,8 @@ export class DrowsinessDetectionService {
     const elapsedSampling = this.validTimes.length > 1 ? timestamp - this.validTimes[0] : 0;
     const frequency = elapsedSampling > 0 ? (this.validTimes.length - 1) / (elapsedSampling / 1000) : 0;
     const samplingReady = this.validTimes.length >= this.settings.minimumFrequencySamples && frequency >= this.settings.minimumObservationHz;
-    const eyeState = classifyEyeState(eyes, threshold, previous?.eyeState ?? "unavailable", this.settings.eyeOpenHysteresis);
-    const continuousEyeState = continuous && ["open", "closed"].includes(previous.eyeState) && ["open", "closed"].includes(eyeState);
+    const eyeState = classifyEyeState(eyes, threshold);
+    const continuousEyeState = continuous && threshold === this.output.earThreshold && ["open", "closed"].includes(previous.eyeState) && ["open", "closed"].includes(eyeState);
     if (continuousEyeState) {
       this.validEyeMonitoringDurationMs += duration;
       this.intervals = addEyeInterval(this.intervals, { start: previous.timestamp, end: timestamp, closed: previous.eyeState === "closed" && eyeState === "closed" }, {
@@ -145,15 +147,11 @@ export class DrowsinessDetectionService {
     let monitoringQuality = "good";
     if (!samplingReady) {
       monitoringAvailability = "limited";
-      monitoringQuality = "warming-up";
+      monitoringQuality = previous && !continuous ? "observation-gap" : "warming-up";
       state = "monitoring-limited";
       this.closureStart = null;
       this.closureSamples = [];
       this.eventForClosure = null;
-    } else if (!continuous && previous) {
-      monitoringAvailability = "limited";
-      monitoringQuality = "observation-gap";
-      state = "monitoring-limited";
     } else if (eyeState === "uncertain") {
       monitoringAvailability = "limited";
       monitoringQuality = eyes.reason || "ambiguous-eye-state";
@@ -181,14 +179,13 @@ export class DrowsinessDetectionService {
       }
     } else if (eyeState === "open") {
       if (this.closureStart !== null && this.eventForClosure) {
-        this.events = this.events.map((item) => item.id === this.eventForClosure.id ? { ...item, recoveryTimestamp: timestamp, closureDurationMs: timestamp - this.closureStart } : item);
+        this.events = this.events.map((item) => item.id === this.eventForClosure.id ? { ...item, recoveryTimestamp: timestamp, closureDurationMs: previous.timestamp - this.closureStart } : item);
         this.recoveryStart = timestamp;
         state = "recovering";
       } else {
         if (this.recoveryStart !== null && timestamp - this.recoveryStart < this.settings.recoveryOpenDurationMs) state = "recovering";
         else { this.recoveryStart = null; state = "eyes-open"; }
       }
-      if (this.closureStart !== null && !this.eventForClosure) this.maximumClosureMs = Math.max(this.maximumClosureMs, timestamp - this.closureStart);
       this.closureStart = null;
       this.closureSamples = [];
       this.eventForClosure = null;
@@ -198,7 +195,7 @@ export class DrowsinessDetectionService {
     if (repeatedEventCount >= this.settings.repeatedEventCount && state === "potential-drowsiness") state = "repeated-drowsiness";
     this.lastValid = { timestamp, eyeState, ear: eyes.combined };
     this.output = {
-      monitoringAvailability, eyeState, drowsinessState: state,
+      monitoringAvailability, eyeState: monitoringAvailability === "available" ? eyeState : "unavailable", drowsinessState: state,
       leftEar: eyes.left, rightEar: eyes.right, combinedEar: eyes.combined, earThreshold: threshold,
       closureDurationMs, eyeClosurePercentage: window.percentage, eyeWindowCoveragePercent: window.coveragePercent,
       observationFrequencyHz: frequency, observationGapMs: gap, monitoringQuality,
@@ -227,7 +224,10 @@ export class DrowsinessDetectionService {
     };
   }
 
-  snapshot() { return { ...this.output, events: [...this.events] }; }
+  snapshot() {
+    const alarm = this.events.find((event) => event.id === this.eventForClosure?.id && !event.alertDismissed) ?? null;
+    return { ...this.output, alarm, events: [...this.events] };
+  }
 
   #unavailable(timestamp, reason = "unavailable", detail = null) {
     if (Number.isFinite(timestamp)) {
@@ -242,6 +242,7 @@ export class DrowsinessDetectionService {
     this.eventForClosure = null;
     this.validTimes = [];
     this.lastValid = null;
+    this.recoveryStart = null;
     this.mouthStart = null;
     this.output = {
       ...this.output,
@@ -275,7 +276,7 @@ export class DrowsinessDetectionService {
       closureDurationMs,
       leftEarMean: mean("left"), rightEarMean: mean("right"), combinedEarMean: mean("combined"),
       calibrationStatus,
-      monitoringQuality: this.output.monitoringQuality,
+      monitoringQuality: "good",
       alertTriggered: false,
       alertDismissed: false,
       recoveryTimestamp: null,

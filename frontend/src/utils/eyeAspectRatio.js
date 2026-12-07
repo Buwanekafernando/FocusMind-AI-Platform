@@ -19,6 +19,25 @@ export function calculateEyeAspectRatio(points, { minimumHorizontalDistance = 1 
     : { valid: false, value: null, reason: "out-of-range-ear" };
 }
 
+// Nose tip (68-point index 30) relative to the line between the eye centers.
+export function hasUsableEyePose({ leftEye, rightEye, nose }) {
+  const center = (eye) => ({
+    x: (eye[0].x + eye[3].x) / 2,
+    y: (eye[0].y + eye[3].y) / 2,
+  });
+  const left = center(leftEye);
+  const right = center(rightEye);
+  const dx = right.x - left.x;
+  const dy = right.y - left.y;
+  const spanSquared = dx * dx + dy * dy;
+  if (spanSquared < 1) return false;
+  const noseX = nose[3].x - (left.x + right.x) / 2;
+  const noseY = nose[3].y - (left.y + right.y) / 2;
+  const sideways = (noseX * dx + noseY * dy) / spanSquared;
+  const below = (noseY * dx - noseX * dy) / spanSquared;
+  return Math.abs(sideways) <= 0.4 && below >= 0.1 && below <= 1.2;
+}
+
 export function calculateEyeMetrics(landmarks, { maximumAsymmetry = 0.12 } = {}) {
   const left = calculateEyeAspectRatio(landmarks?.leftEye);
   const right = calculateEyeAspectRatio(landmarks?.rightEye);

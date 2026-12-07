@@ -145,3 +145,15 @@
 }
 @media (max-width: 560px) { .session-controls, .monitoring-header { align-items: flex-start; flex-direction: column; } .control-actions { justify-content: flex-start; } }
 @media (max-width: 700px) { .notification-toast { flex-direction: column; } .notification-popover { right: -54px; } .preference-toggle-list label { align-items: flex-start; } }
+
+.drowsiness-alert {
+  margin-block-start: 1rem;
+  padding: 1rem;
+  border: 2px solid #a94620;
+  border-radius: 0.75rem;
+  background: #fff2e7;
+  color: #66250f;
+}
+
+.drowsiness-alert h3 { margin: 0; }
+.drowsiness-alert > div { display: flex; flex-wrap: wrap; gap: 0.5rem; }

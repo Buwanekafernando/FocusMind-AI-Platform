@@ -19,8 +19,6 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
   const smoother = useRef(new ExpressionSmoother());
   const generation = useRef(0);
   const timer = useRef(null);
-  const landmarksDisabled = useRef(false);
-  const landmarkRuntimeError = useRef(null);
   const lastExpressionAt = useRef(-Infinity);
   const lastInterfaceUpdateAt = useRef(-Infinity);
   const sampleTimes = useRef([]);
@@ -54,7 +52,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
       }
       inFlight = true;
       const start = performance.now();
-      const timestamp = Date.now();
+      const timestamp = performance.timeOrigin + start;
       const models = getFaceModelState();
       if (!models.coreReady) {
         inFlight = false;
@@ -66,7 +64,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
       try {
         const result = await detectFaces(video, {
           now: timestamp,
-          includeLandmarks: !landmarksDisabled.current && models.landmarksAvailable,
+          includeLandmarks: models.landmarksAvailable,
           includeExpressions: expressionDue,
         });
         const inferenceDurationMs = performance.now() - start;
@@ -88,10 +86,6 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
           else smoother.current.reset();
         }
         const modelState = getFaceModelState();
-        if (result.landmarkError) {
-          landmarksDisabled.current = true;
-          landmarkRuntimeError.current = result.landmarkError;
-        }
         const previous = stateRef.current;
         const hasFace = result.status === "face-detected";
         const current = {
@@ -111,11 +105,10 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
           error: null,
           landmarkError: result.landmarkError ?? (modelState.landmarks === "failed"
             ? "68-point landmarks are unavailable. Face and expression monitoring can continue."
-            : landmarkRuntimeError.current),
-          ...((result.landmarkError || (landmarksDisabled.current && modelState.landmarksAvailable)) ? { landmarkModelStatus: "failed" } : {}),
+            : null),
+          landmarkModelStatus: modelState.landmarks,
           box: result.box ?? null, frameSize: result.frameSize ?? null, landmarks: result.landmarks ?? null,
         };
-        if (result.landmarkError) landmarksDisabled.current = true;
         const statusChanged = result.status !== lastDisplayedStatus.current;
         if (observedAt - lastInterfaceUpdateAt.current >= DROWSINESS_CONFIG.interfaceUpdateIntervalMs || statusChanged) {
           lastInterfaceUpdateAt.current = observedAt;
@@ -125,6 +118,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
         }
         if (validatedExpression) callbacks.current.onExpressionObservation?.(validatedExpression);
       } catch {
+        if (request !== generation.current || !stream.active || document.visibilityState === "hidden") return;
         smoother.current.reset();
         callbacks.current.onLandmarkObservation?.({ status: "error", faceCount: 0, timestamp: Date.now(), landmarks: null }, { inferenceDurationMs: performance.now() - start });
         setMonitoring({ monitoringStatus: "error", qualityStatus: "unavailable", expression: null, landmarks: null, error: "Face monitoring encountered an error. You may continue without camera monitoring." });
@@ -166,17 +160,11 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
     if (!enabled) {
       generation.current += 1;
       smoother.current.reset();
-      landmarksDisabled.current = false;
-      landmarkRuntimeError.current = null;
       sampleTimes.current = [];
       setState({ ...initial, monitoringStatus: sessionActive ? "waiting-camera" : "inactive" });
       return undefined;
     }
     let cancelled = false;
-    if (retryVersion > 0) {
-      landmarksDisabled.current = false;
-      landmarkRuntimeError.current = null;
-    }
     setMonitoring({ modelStatus: "loading", detectorStatus: "loading", expressionModelStatus: "loading", landmarkModelStatus: "loading", monitoringStatus: "loading-models" });
     loadFaceModels({ includeLandmarks: true, retry: retryVersion > 0 }).then((models) => {
       if (!cancelled) setMonitoring({

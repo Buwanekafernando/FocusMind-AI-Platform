@@ -16,7 +16,7 @@ const feedRange = (service, from, to, ear) => {
 };
 
 describe("drowsiness state service", () => {
-  it("uses hysteresis and does not classify a unilateral wink as bilateral closure", () => {
+  it("classifies both eyes independently and does not treat a unilateral wink as bilateral closure", () => {
     expect(classifyEyeState({ valid: true, left: 0.08, right: 0.09, combined: 0.085 }, 0.2)).toBe("closed");
     expect(classifyEyeState({ valid: true, left: 0.08, right: 0.3, combined: 0.19 }, 0.2)).toBe("uncertain");
     expect(classifyEyeState({ valid: true, left: 0.3, right: 0.29, combined: 0.295 }, 0.2)).toBe("open");
@@ -29,12 +29,19 @@ describe("drowsiness state service", () => {
     feedRange(service, 1800, 2600, 0.3);
     expect(service.snapshot().events).toHaveLength(0);
     feedRange(service, 2800, 5200, 0.08);
-    const output = service.snapshot();
+    expect(service.snapshot().events).toHaveLength(0);
+    feedRange(service, 5400, 7600, 0.08);
+    expect(service.snapshot().alarm).toBeNull();
+    const output = service.observe(face(7800, 0.08));
+    expect(output.alarm?.closureDurationMs).toBe(5000);
     expect(output.events).toHaveLength(1);
+    expect(service.observe(face(8000, 0.08)).events).toHaveLength(1);
     expect(output.drowsinessState).toMatch(/potential-drowsiness|repeated-drowsiness/);
     expect(output.events[0]).toMatchObject({ sessionId: "synthetic-session", leftEarMean: expect.any(Number), rightEarMean: expect.any(Number) });
-    expect(feedRange(service, 5400, 5600, 0.3).drowsinessState).toBe("recovering");
-    feedRange(service, 5800, 6600, 0.3);
+    expect(service.observe(face(8200, 0.21))).toMatchObject({
+      drowsinessState: "recovering", eyeState: "open", alarm: null, closureDurationMs: 0,
+    });
+    feedRange(service, 8400, 9400, 0.3);
     expect(service.snapshot().events[0].recoveryTimestamp).toBeGreaterThan(0);
     expect(service.snapshot().drowsinessState).toBe("eyes-open");
   });
@@ -73,12 +80,50 @@ describe("drowsiness state service", () => {
     let clock = 0;
     feedRange(service, clock, clock + 1000, 0.3); clock += 1200;
     for (let index = 0; index < 3; index += 1) {
-      feedRange(service, clock, clock + 2200, 0.08); clock += 2400;
+      feedRange(service, clock, clock + 5000, 0.08); clock += 5200;
       feedRange(service, clock, clock + 1200, 0.3); clock += 1400;
     }
     const output = service.snapshot();
     expect(output.events.length).toBeGreaterThanOrEqual(3);
     expect(output.repeatedEventCount).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each([
+    ["missing face", { status: "no-face", faceCount: 0 }],
+    ["multiple faces", { status: "multiple-faces", faceCount: 2 }],
+    ["looking away", { eyePoseUsable: false }],
+    ["invalid eyes", { landmarks: null }],
+  ])("clears an active alarm on %s and requires a fresh closure", (_name, override) => {
+    const service = new DrowsinessDetectionService();
+    feedRange(service, 0, 1000, 0.3);
+    expect(feedRange(service, 1200, 6200, 0.08).alarm).toBeTruthy();
+    expect(service.observe({ ...face(6400, 0.08), ...override })).toMatchObject({
+      alarm: null, closureDurationMs: 0, eyeState: "unavailable",
+    });
+    expect(feedRange(service, 6600, 11600, 0.08).events).toHaveLength(1);
+  });
+
+  it("uses the personal threshold and discards closure time if it changes", () => {
+    const service = new DrowsinessDetectionService();
+    feedRange(service, 0, 1000, 0.3);
+    feedRange(service, 1200, 6000, 0.18);
+    expect(service.observe(face(6200, 0.18), { threshold: 0.17 })).toMatchObject({
+      closureDurationMs: 0, alarm: null, earThreshold: 0.17,
+    });
+    for (let timestamp = 6400; timestamp <= 7400; timestamp += 200) {
+      service.observe(face(timestamp, 0.18), { threshold: 0.17 });
+    }
+    expect(service.snapshot()).toMatchObject({ eyeState: "open", events: [] });
+  });
+
+  it("dismisses one closure without rearming until the user reopens their eyes", () => {
+    const service = new DrowsinessDetectionService();
+    feedRange(service, 0, 1000, 0.3);
+    const { alarm } = feedRange(service, 1200, 6200, 0.08);
+    expect(service.dismissEvent(alarm.id).alarm).toBeNull();
+    expect(feedRange(service, 6400, 8000, 0.08)).toMatchObject({ alarm: null, event: null });
+    feedRange(service, 8200, 8600, 0.3);
+    expect(feedRange(service, 8800, 13800, 0.08).alarm?.id).not.toBe(alarm.id);
   });
 
   it("pauses without counting missing time and preserves only summary data", () => {

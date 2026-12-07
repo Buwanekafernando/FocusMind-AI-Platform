@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateEyeAspectRatio, calculateEyeMetrics } from "./eyeAspectRatio";
+import { calculateEyeAspectRatio, calculateEyeMetrics, hasUsableEyePose } from "./eyeAspectRatio";
 
 const eye = (ear, offset = 0) => {
   const halfVertical = ear * 1.5;
@@ -20,6 +20,14 @@ describe("eye aspect ratio", () => {
     expect(calculateEyeAspectRatio(eye(0.3).map((point) => ({ ...point, x: Infinity }))).valid).toBe(false);
     const collapsed = eye(0.3).map((point) => ({ ...point, x: 4 }));
     expect(calculateEyeAspectRatio(collapsed).reason).toBe("degenerate-eye-geometry");
+  });
+
+  it("accepts frontal geometry and rejects a strong head turn or pitch", () => {
+    const groups = { leftEye: eye(0.08), rightEye: eye(0.08, 10) };
+    const pose = (x, y) => hasUsableEyePose({ ...groups, nose: Array(9).fill({ x, y }) });
+    expect(pose(6.5, 5)).toBe(true);
+    expect(pose(1, 5)).toBe(false);
+    expect(pose(6.5, 0)).toBe(false);
   });
 
   it("keeps eye values separate and rejects an asymmetric wink measurement", () => {
