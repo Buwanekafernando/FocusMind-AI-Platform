@@ -60,6 +60,7 @@ export class DrowsinessDetectionService {
     this.unavailableMonitoringDurationMs = 0;
     this.lastUnavailableAt = null;
     this.maximumClosureMs = 0;
+    this.rejectedObservations = {};
     this.output = initialOutput("inactive");
   }
 
@@ -162,6 +163,7 @@ export class DrowsinessDetectionService {
     } else if (eyeState === "uncertain") {
       monitoringAvailability = "limited";
       monitoringQuality = eyes.reason || "ambiguous-eye-state";
+      this.#recordRejection(monitoringQuality);
       state = "monitoring-limited";
       this.closureStart = null;
       this.closureSamples = [];
@@ -233,10 +235,15 @@ export class DrowsinessDetectionService {
 
   snapshot() {
     const alarm = this.events.find((event) => event.id === this.eventForClosure?.id && !event.alertDismissed) ?? null;
-    return { ...this.output, alarm, events: [...this.events] };
+    return { ...this.output, alarm, rejectedObservations: { ...this.rejectedObservations }, events: [...this.events] };
+  }
+
+  #recordRejection(reason) {
+    this.rejectedObservations[reason] = (this.rejectedObservations[reason] ?? 0) + 1;
   }
 
   #unavailable(timestamp, reason = "unavailable", detail = null) {
+    this.#recordRejection(detail ?? reason);
     if (Number.isFinite(timestamp)) {
       if (this.lastUnavailableAt !== null) {
         const elapsed = timestamp - this.lastUnavailableAt;

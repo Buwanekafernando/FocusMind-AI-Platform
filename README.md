@@ -11,7 +11,7 @@ Phase 5 adds temporary, deterministic smart notifications and predefined study r
 - React + Vite application with protected routes for Dashboard, Focus Workspace, Task Manager, Study Planner, Study Analytics, Session History, Well-being Center, and Settings.
 - Existing registration, login, JWT protection, FastAPI configuration, MongoDB lifecycle, and health endpoint are retained.
 - The Well-being Center displays local predefined support reminders by category.
-- face-api.js 0.22.2, TinyFaceDetector, 68-point landmark, and face-expression weights are loaded locally in the browser. Camera access requires an active temporary session and separate consent. Images, video, landmarks, and expression observations are not sent to the backend or persisted.
+- Focus Workspace loads MediaPipe for eye monitoring and face-api.js 0.22.2 for optional expressions. The development comparison also loads the face-api.js 68-point landmark model. Camera access requires an active temporary session and separate consent. Images, video, landmarks, and expression observations are not sent to the backend or persisted.
 - The Focus Workspace supports session start, pause, resume, completion, cancellation, optional camera monitoring, face/no-face/multiple-face status, filtered expression estimates, temporary summary statistics, and camera-free sessions.
 - Landmark readiness is reported separately from face-detector and expression-model readiness. If landmark loading fails, face and expression monitoring can continue. The optional mirrored landmark overlay is shown only for a valid one-face landmark result.
 - During a consented active focus session, Focus Workspace calculates left/right EAR, classifies open/closed/uncertain eye states, tracks only continuous timestamped eye closures, and can show an EAR-based eye-closure percentage proxy over a 60-second rolling window. The experimental default threshold is 0.20 until optional personal calibration completes.
@@ -184,7 +184,7 @@ Get-FileHash devtools/face_landmarker.task -Algorithm SHA256
 npm.cmd run dev -- --host localhost --port 5173 --strictPort
 ```
 
-The expected SHA-256 is `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`. Open [Eye monitoring diagnostics](http://localhost:5173/devtools/eye-monitoring.html). The page has no login, FastAPI, or MongoDB dependency. Both models read the same sampled webcam frame. The MediaPipe runtime and model load from localhost. Stopping the camera or hiding the tab releases the webcam and clears the previews, calibration measurements, and trial summaries. The page does not save or upload webcam data. MediaPipe is excluded from the production build and Focus Workspace keeps face-api.js.
+The expected SHA-256 is `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`. Open [Eye monitoring diagnostics](http://localhost:5173/devtools/eye-monitoring.html). The page has no login, FastAPI, or MongoDB dependency. Both models read the same sampled webcam frame. The MediaPipe runtime and model load from localhost. Stopping the camera or hiding the tab releases the webcam and clears the previews, calibration measurements, and trial summaries. The page does not save or upload webcam data. The comparison page remains development-only. Phase 6.3 uses MediaPipe for eye monitoring in Focus Workspace and face-api.js for expressions.
 
 1. Click **Test Alarm Sound** before turning on the camera. You should hear roughly 2.4 seconds of repeating tones. Adjust **Volume**, then choose **Enable audio** for live tests. Select which model is audible. Both still show independent visual warnings.
 2. Check **I consent to local webcam processing**, click **Start camera**, and wait for both models to report ready. Sit facing the webcam with your eyes comfortably open. Confirm that frame IDs advance, the eye outlines follow your eyelids, and valid observations show **Open**. EAR labels are image-side; MediaPipe blendshape labels are anatomical.
@@ -197,6 +197,46 @@ The comparison uses MediaPipe's CPU/WASM path with a two-face detection limit so
 
 The pinned `@mediapipe/tasks-vision@0.10.21` package declares Apache-2.0, as do Google's Face Mesh V2, Blendshape V2, and BlazeFace short-range model cards. This development setup downloads the official bundle directly and does not redistribute it. Confirm coverage and applicable license and notice obligations for the exact bundle, its metadata and runtime before redistribution. The license review does not change the existing status of the face-api.js weights.
 
+
+## Phase 6.3 Focus Workspace production verification
+
+Use the Phase 6.2 setup above to place the official versioned model at `frontend/devtools/face_landmarker.task`. From `frontend` run:
+
+```powershell
+npm.cmd ci
+npm.cmd run build
+npm.cmd run preview -- --host localhost --port 4173 --strictPort
+```
+
+The build stages the model and the pinned npm package's WASM loader files under `dist/mediapipe/`. A missing model produces a build warning and an unavailable eye-model state at runtime. Use HTTPS or localhost. Run the configured backend and sign in before opening `http://localhost:4173/focus`. Preview is for local verification.
+
+1. Start a study session with camera consent unchecked. Verify elapsed time, pause, resume, and end, with no camera request.
+2. In a new session, grant consent and verify **MediaPipe eye model** is **ready**. Turn on **Show MediaPipe eye landmarks** and check that the overlay follows the mirrored preview. **face-api.js expression model** is reported separately. Expand **Eye monitoring diagnostics** to check frame age, rejection reasons, valid observation rate, latency, and coverage.
+3. Enable alarm audio, adjust the volume, and use **Test Alarm Sound**. Try open eyes, natural blinks, a wink, and a three-second bilateral closure. All should stay silent. Calibrate both eyes if your measured baseline warrants it.
+4. While seated, scroll past the camera section and hold both eyes closed for up to six seconds. Verify **Take a short break** is visible in the viewport and the repeating sound starts on the first valid sample at or after five seconds. Reopen your eyes immediately and verify the sound and warning stop. Repeat three times and verify one event per sustained closure.
+5. In separate trials, move out of frame, dismiss the warning, mute the alarm, revoke camera consent, pause, end, and leave the tab. Verify the applicable warning, audio, and camera stop conditions. Introduce a consenting second person and verify closure resets. Check network and browser storage for absence of facial data. Muting stops playback while preserving the visual warning.
+6. Use the development [landmark diagnostics](http://localhost:5173/devtools/landmark-model-check.html) and select a webcam source and **Compare MediaPipe alone and combined**. Record accepted samples, valid Hz, longest valid gap, median and p95 by model, and browser refresh gaps. Confirm the focus timer remains responsive during the live preview test. The comparison page and its benchmark are excluded from the production preview.
+
+MediaPipe is the sole eye source. Expressions run as lower-priority work in a dedicated CPU worker using MediaPipe face crops from the same camera stream. The expression worker uses the face-api.js expression network directly and avoids a second face-detection pass. One expression request may be in flight. Slow or failing expression work can be deferred without waiting on it in the eye scheduler. MediaPipe CPU/WASM eye inference runs on the main thread. A synchronous browser stall can still delay sampling, which interrupts continuous closure rather than crediting the gap. The MediaPipe eye path uses the tested pose and EAR thresholds, with two-face detection and an independent per-eye calibration. The previous experimental mouth-opening readout is unavailable on the MediaPipe path pending mapping validation.
+
+### Phase 6.3 local benchmark
+
+Headless Chrome 158 on Windows processed a 640 ? 480 canvas containing Google's public MediaPipe test portrait. Each run measured 10 seconds after warm-up. The test host was also running verification jobs. Inference times are milliseconds. The test measures positive-face throughput and browser refresh gaps for this still image, and actual webcam conditions require separate measurement.
+
+| Pipeline | Valid samples / Hz | MediaPipe median / p95 | Longest valid gap | Browser refresh gap p95 / max |
+| --- | ---: | ---: | ---: | ---: |
+| MediaPipe alone | 40 / 3.97 | 234.8 / 298.3 | 307.6 | 266.7 / 300.0 |
+| MediaPipe plus face-api.js worker | 39 / 3.85 | 247.6 / 329.3 | 350.7 | 266.7 / 333.4 |
+
+The combined run completed one measured expression result in 4,418.3 ms. One sample is insufficient to characterize expression latency. The production preview used a synthetic stream of the same portrait, detected open eyes, advanced the timer, and released its only stream on pause. Webcam and speaker acceptance for `/focus` remains a manual check.
+
+### Phase 6.3 redistribution status
+
+The runtime uses exactly `@mediapipe/tasks-vision@0.10.21` and Google's Face Landmarker `float16/1` archive with the SHA-256 above. The SDK declares Apache-2.0 and Google's component cards and upstream discussion identify Apache-2.0 for the component models. Verify the applicable redistribution terms and notices for the exact shipped SDK and WASM binaries, bundled third-party components, and the archive's geometry metadata before publicly distributing the build. The ignored model file and generated preview build are for local integration verification.
+
+- [MediaPipe SDK release license](https://github.com/google-ai-edge/mediapipe/blob/v0.10.21/LICENSE)
+- [Upstream discussion of component licenses for the exact bundle](https://github.com/google-ai-edge/mediapipe-samples/issues/407)
+- [Open question about exact archive metadata and WASM redistribution](https://discuss.ai.google.dev/t/mediapipe-face-landmarker-license-coverage-and-third-party-hosting-clarification/197824)
 
 ### Consolidated Phase 10 manual acceptance
 

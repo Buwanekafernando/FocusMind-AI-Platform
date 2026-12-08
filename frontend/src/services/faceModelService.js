@@ -40,6 +40,8 @@ function loadOne(key, retry) {
   return promises[key];
 }
 
+export const loadExpressionModel = () => loadOne("expressions", true);
+
 export async function loadFaceModels({ includeLandmarks = true, retry = false } = {}) {
   await Promise.all([
     loadOne("detector", retry),

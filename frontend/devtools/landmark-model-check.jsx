@@ -1,3 +1,4 @@
+import { benchmarkEyePipeline } from "./eyePipelineBenchmark";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import * as faceapi from "face-api.js";
@@ -141,6 +142,7 @@ export function FocusMindDiagnostic() {
   const [benchmarkDuration, setBenchmarkDuration] = useState(15000);
   const [benchmarkRunning, setBenchmarkRunning] = useState(false);
   const [benchmarkResults, setBenchmarkResults] = useState([]);
+  const [eyeBenchmarkResults, setEyeBenchmarkResults] = useState([]);
   const [benchmarkProgress, setBenchmarkProgress] = useState("");
   const [diagnosticError, setDiagnosticError] = useState("");
   const [syntheticResult, setSyntheticResult] = useState(null);
@@ -290,6 +292,29 @@ export function FocusMindDiagnostic() {
     finally { benchmarkLockRef.current = false; setBenchmarkRunning(false); setBenchmarkProgress(stopBenchmarkRef.current ? "Benchmark stopped; completed pipeline results are retained." : "Benchmark finished."); }
   };
 
+  const runEyeBenchmarks = async () => {
+    if (!benchmarkInputReady || !activeSource || benchmarkLockRef.current) return;
+    stopBenchmarkRef.current = false;
+    benchmarkLockRef.current = true;
+    setBenchmarkRunning(true);
+    setEyeBenchmarkResults([]);
+    setDiagnosticError("");
+    try {
+      while (inFlightRef.current && !stopBenchmarkRef.current) await new Promise((resolve) => window.setTimeout(resolve, 20));
+      for (const combined of [false, true]) {
+        if (stopBenchmarkRef.current) break;
+        setBenchmarkProgress(combined ? "Measuring MediaPipe plus face-api.js expressions?" : "Measuring MediaPipe alone?");
+        const result = await benchmarkEyePipeline(activeSource, { combined, durationMs: Number(benchmarkDuration), shouldStop: () => stopBenchmarkRef.current });
+        if (!stopBenchmarkRef.current) setEyeBenchmarkResults((previous) => [...previous, result]);
+      }
+    } catch (error) { setDiagnosticError(`Eye pipeline benchmark failed: ${errorText(error)}`); }
+    finally {
+      benchmarkLockRef.current = false;
+      setBenchmarkRunning(false);
+      setBenchmarkProgress(stopBenchmarkRef.current ? "Benchmark stopped." : "Eye pipeline benchmark finished.");
+    }
+  };
+
   const stopBenchmarks = () => { stopBenchmarkRef.current = true; };
   const current = cameraResult || imageResult;
   const countsValid = Boolean(current?.landmarks && Object.entries(GROUP_COUNTS).every(([key, count]) => current.landmarks[key]?.length === count));
@@ -353,6 +378,14 @@ export function FocusMindDiagnostic() {
       <h2>Sequential inference benchmark</h2>
       <p>Each pipeline warms up twice, then runs sequentially for the selected duration. Benchmark type is explicitly labeled; results reflect this browser and device only.</p>
       <div className="row"><label>Input <select value={benchmarkSource} onChange={(event) => setBenchmarkSource(event.target.value)} disabled={benchmarkRunning}><option value="image">Selected local image</option><option value="webcam">Live webcam (explicitly start it first)</option></select></label><label>Duration <select value={benchmarkDuration} onChange={(event) => setBenchmarkDuration(Number(event.target.value))} disabled={benchmarkRunning}><option value={10000}>10 seconds per pipeline</option><option value={15000}>15 seconds per pipeline</option><option value={20000}>20 seconds per pipeline</option></select></label><button onClick={runBenchmarks} disabled={!benchmarkInputReady || benchmarkRunning || !models.coreReady || !models.landmarksAvailable}>Start benchmark</button><button onClick={stopBenchmarks} disabled={!benchmarkRunning}>Stop benchmark</button></div>
+      <div className="row"><button onClick={runEyeBenchmarks} disabled={!benchmarkInputReady || benchmarkRunning || !models.coreReady}>Compare MediaPipe alone and combined</button></div>
+      {eyeBenchmarkResults.map((result) => <div key={String(result.combined)}>
+        <h3>{result.combined ? "MediaPipe + face-api.js expressions" : "MediaPipe alone"} ? {result.source}</h3>
+        <p>{result.dimensions} ? {result.valid}/{result.samples} valid ? {result.validHz.toFixed(2)} valid Hz ? maximum valid gap {result.validGap.max?.toFixed(1) ?? "?"} ms.</p>
+        <p>Median/p95 inference: MediaPipe {result.eye.median?.toFixed(1) ?? "?"}/{result.eye.p95?.toFixed(1) ?? "?"} ms ? face-api.js {result.expression.median?.toFixed(1) ?? "?"}/{result.expression.p95?.toFixed(1) ?? "?"} ms ({result.expressionResults}/{result.expressionCalls} expression results).</p>
+        {result.expressionError && <p role="status">Expression worker: {result.expressionError}</p>}
+        <p>Browser refresh gap p95/max: {result.refreshGap.p95?.toFixed(1) ?? "?"}/{result.refreshGap.max?.toFixed(1) ?? "?"} ms.</p>
+      </div>)}
       <p role="status">{benchmarkProgress}</p>
       {benchmarkResults.map((result) => <div key={result.pipeline}><h3>{result.pipeline} · {result.source}</h3><p>Input {result.dimensions}; backend: {result.backend}; calls: {result.completed}; failures: {result.failures}; elapsed: {(result.elapsedMs / 1000).toFixed(2)}s; actual rate: {result.observationsPerSecond.toFixed(2)} observations/s.</p><p>Latency avg {result.averageMs?.toFixed(2) ?? "—"} ms · median {result.medianMs?.toFixed(2) ?? "—"} ms · p95 {result.p95Ms?.toFixed(2) ?? "—"} ms · max {result.maxMs?.toFixed(2) ?? "—"} ms.</p><details><summary>Browser information</summary><code>{result.browser}</code></details></div>)}
       <p className="muted">Warm-up calls are excluded from metrics. Failed measured calls count as failures but not completed observations. No calls overlap.</p>

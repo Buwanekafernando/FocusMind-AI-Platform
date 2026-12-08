@@ -9,7 +9,7 @@ import { loadFaceModels } from "../src/services/faceModelService";
 import { calculateEyeMetrics, pointDistance } from "../src/utils/eyeAspectRatio";
 import { median } from "../src/utils/calibrationUtils";
 import { trackVideoFrames } from "../src/utils/videoFrameTracker";
-import { createMediaPipeLandmarker, toEyeObservation } from "./mediaPipeEyeComparison";
+import { createComparisonLandmarker, toEyeObservation } from "./mediaPipeEyeComparison";
 import "./eye-monitoring.css";
 
 const models = { faceApi: "face-api.js", mediaPipe: "MediaPipe" };
@@ -261,7 +261,7 @@ export default function EyeDiagnostics() {
       faceApiReady = state.coreReady && state.landmarksAvailable;
       report("faceApi", faceApiReady ? "Ready · 68-point eye geometry" : "Landmark model unavailable");
     }).catch((error) => report("faceApi", error.message));
-    void createMediaPipeLandmarker().then((loaded) => {
+    void createComparisonLandmarker().then((loaded) => {
       if (stopped) { loaded.close(); return; }
       task = loaded;
       report("mediaPipe", "Ready · CPU/WASM · maximum two faces");

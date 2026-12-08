@@ -9,7 +9,7 @@ import useEyeCalibration from "../hooks/useEyeCalibration";
 import useAudioAlert from "../hooks/useAudioAlert";
 import { DROWSINESS_CONFIG, DROWSINESS_MESSAGES } from "../config/drowsinessConfig";
 import { createSessionStatistics, applyStatisticsTick, addExpressionObservation } from "../utils/monitoringStatistics";
-import { mirrorFaceBox, mirrorLandmarkPoint } from "../utils/landmarkOverlay";
+import { mirrorLandmarkPoint } from "../utils/landmarkOverlay";
 import useNotifications from "../hooks/useNotifications";
 import { DEFAULT_SESSION_CONFIG, TIMER_PRESETS, validateSessionConfig } from "../config/timerPresets";
 
@@ -132,7 +132,7 @@ export default function CameraEmotion() {
 
   const sessionStats = stats ?? session.stats;
   const summary = session.summary;
-  const monitoringActive = active && cameraConsent && monitoring.cameraStatus === "active" && !["paused", "unavailable"].includes(monitoring.monitoringStatus);
+  const monitoringActive = active && cameraConsent && monitoring.cameraStatus === "active" && monitoring.eyeModelStatus === "ready";
 
   useEffect(() => {
     const qualityStatus = drowsiness.monitoringAvailability === "limited" ? "limited"
@@ -213,13 +213,12 @@ export default function CameraEmotion() {
     {active && cameraConsent && <section className="content-card monitoring-panel" aria-label="Live monitoring">
       <div className="monitoring-header"><div><h2>Local camera monitoring</h2><span className={`monitoring-indicator ${monitoringActive ? "active" : "inactive"}`}><span aria-hidden="true">●</span> {monitoringActive ? "Monitoring active" : "Monitoring inactive"}</span></div></div>
       <dl className="monitoring-stats model-readiness" aria-label="Model readiness">
-        <div><dt>Face detector</dt><dd>{monitoring.detectorStatus}</dd></div>
-        <div><dt>Expression model</dt><dd>{monitoring.expressionModelStatus}</dd></div>
-        <div><dt>68-point landmark model</dt><dd>{monitoring.landmarkModelStatus}</dd></div>
+        <div><dt>face-api.js expression model</dt><dd>{monitoring.expressionModelStatus}</dd></div>
+        <div><dt>MediaPipe eye model</dt><dd>{monitoring.eyeModelStatus}</dd></div>
         <div><dt>Camera</dt><dd>{monitoring.cameraStatus}</dd></div>
       </dl>
-      {monitoring.error && <div className="monitoring-notice" role="status">{monitoring.error}{(monitoring.modelStatus === "failed" || monitoring.landmarkModelStatus === "failed") && <button onClick={monitoring.retry}>Retry model loading</button>}</div>}
-      {monitoring.landmarkError && <div className="monitoring-notice" role="status">{monitoring.landmarkError}{monitoring.landmarkModelStatus === "failed" && <button onClick={monitoring.retry}>Retry landmark loading</button>}</div>}
+      {monitoring.error && <p className="monitoring-notice" role="status">{monitoring.error}</p>}
+      {monitoring.eyeError && <div className="monitoring-notice" role="status">MediaPipe eye monitoring unavailable. {monitoring.eyeError} <button onClick={monitoring.retry}>Retry eye model</button></div>}
       {monitoring.expressionError && <div className="monitoring-notice" role="status">{monitoring.expressionError}</div>}
       {monitoring.monitoringStatus === "no-face" && <p role="status">{MONITORING_MESSAGES.noFace}</p>}
       {monitoring.monitoringStatus === "multiple-faces" && <p role="status">{MONITORING_MESSAGES.multipleFaces}</p>}
@@ -228,45 +227,49 @@ export default function CameraEmotion() {
       <div className="camera-stage">
         <video ref={videoRef} autoPlay muted playsInline className="camera-preview mirrored" aria-label="Local camera preview" />
         {monitoring.frameSize && <svg className="camera-overlay" viewBox={`0 0 ${monitoring.frameSize.width} ${monitoring.frameSize.height}`} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          {monitoring.box && <rect {...mirrorFaceBox(monitoring.box, monitoring.frameSize.width)} />}
-          {showLandmarkOverlay && Object.values(monitoring.landmarks ?? {}).flat().map((point, index) => {
+          {showLandmarkOverlay && [...(monitoring.landmarks?.leftEye ?? []), ...(monitoring.landmarks?.rightEye ?? [])].map((point, index) => {
             const mirrored = mirrorLandmarkPoint(point, monitoring.frameSize.width);
             return <circle key={`${index}-${point.x}-${point.y}`} cx={mirrored.x} cy={mirrored.y} r={Math.max(2, monitoring.frameSize.width / 320)} />;
           })}
         </svg>}
       </div>
-      <label className="overlay-toggle"><input type="checkbox" checked={showLandmarkOverlay} disabled={!monitoring.landmarks || !monitoringActive} onChange={(event) => setShowLandmarkOverlay(event.target.checked)} /> Show 68-point landmark overlay</label>
+      <label className="overlay-toggle"><input type="checkbox" checked={showLandmarkOverlay} disabled={!monitoring.landmarks || !monitoringActive} onChange={(event) => setShowLandmarkOverlay(event.target.checked)} /> Show MediaPipe eye landmarks</label>
       <dl className="monitoring-stats">
         <div><dt>Camera status</dt><dd>{monitoring.cameraStatus}</dd></div>
         <div><dt>Face status</dt><dd>{monitoring.faceCount === null ? "Waiting" : monitoring.faceCount === 0 ? "No face detected" : monitoring.faceCount > 1 ? `Multiple faces (${monitoring.faceCount})` : "One face detected"}</dd></div>
-        <div><dt>Detection confidence</dt><dd>{monitoring.detectionConfidence === null ? "—" : `${(monitoring.detectionConfidence * 100).toFixed(0)}%`}</dd></div>
-        <div><dt>Expression</dt><dd>{monitoring.expression ?? "uncertain"}</dd></div>
+        <div><dt>face-api.js expression</dt><dd>{monitoring.expression ?? "uncertain"}</dd></div>
         <div><dt>Expression confidence</dt><dd>{monitoring.expressionConfidence === null ? "—" : `${(monitoring.expressionConfidence * 100).toFixed(0)}%`}</dd></div>
         <div><dt>Monitoring quality</dt><dd>{monitoring.qualityStatus}</dd></div>
-        <div><dt>Inference duration</dt><dd>{monitoring.inferenceDurationMs === null ? "—" : `${monitoring.inferenceDurationMs.toFixed(0)} ms`}</dd></div>
       </dl>
-      <section className="expression-probabilities" aria-label="Expression probabilities"><h3>Expression probabilities (model output, not accuracy)</h3>
+      <section className="expression-probabilities" aria-label="Expression probabilities"><h3>face-api.js expression probabilities</h3>
         {EXPRESSION_LABELS.map((label) => <div className="probability-row" key={label}><span>{label}</span><progress max="1" value={monitoring.expressionProbabilities?.[label] ?? 0} /><span>{monitoring.expressionProbabilities ? `${(monitoring.expressionProbabilities[label] * 100).toFixed(0)}%` : "—"}</span></div>)}
       </section>
     </section>}
     {active && <section className="content-card drowsiness-panel" aria-label="Drowsiness monitoring">
-      <h2>Experimental eye monitoring</h2>
+      <h2>MediaPipe eye monitoring</h2>
       <p>This experimental feature estimates eye closure from facial landmarks. It is not a medical assessment or safety-critical monitor, and it cannot determine whether someone is asleep. Camera-free study remains available.</p>
       {!cameraConsent && <p role="status">Eye monitoring is inactive. Start a session and grant camera consent to enable local eye measurements.</p>}
       {cameraConsent && <>
-        <p role="status">Availability: <strong>{drowsiness.monitoringAvailability}</strong> · quality: {drowsiness.monitoringQuality} · eye state: {drowsiness.eyeState} · state: {drowsiness.drowsinessState}</p>
         {drowsiness.monitoringAvailability === "unavailable" && <p>{MONITORING_MESSAGES.uncertain} Eye closure measurements are unavailable until one face and valid landmarks are visible.</p>}
         {drowsiness.monitoringAvailability === "limited" && <p>{drowsiness.monitoringQuality === "warming-up" ? "Warming up eye observation frequency. Closure alerts are suspended until sampling is adequate." : "Sampling continuity is insufficient; blink-duration and drowsiness classification are suspended."}</p>}
         <dl className="monitoring-stats">
           <div><dt>Eye state</dt><dd>{{ open: "Open", closed: "Closed" }[drowsiness.eyeState] ?? "Unavailable"}</dd></div>
           <div><dt>Alarm status</dt><dd>{currentAlert && !alarmDismissed ? "Active" : drowsiness.eyeState === "closed" ? "Monitoring closure" : "Idle"}</dd></div>
           <div><dt>Calibration status</dt><dd>{calibration.status.replaceAll("-", " ")}</dd></div>
+          <div><dt>Continuous closure</dt><dd>{(drowsiness.closureDurationMs / 1000).toFixed(1)} s</dd></div>
+          <div><dt>Eye monitoring quality</dt><dd>{drowsiness.monitoringQuality.replaceAll("-", " ")}</dd></div>
+        </dl>
+        <details className="eye-diagnostics">
+          <summary>Eye monitoring diagnostics</summary>
+          <dl className="monitoring-stats">
+          <div><dt>Frame freshness</dt><dd>{["stale-observation", "observation-gap"].includes(drowsiness.monitoringQuality) ? "Interrupted" : monitoring.frameAgeMs === null ? "Waiting" : `${monitoring.frameAgeMs.toFixed(0)} ms old at result (${monitoring.frameSource})`}</dd></div>
+          <div><dt>MediaPipe inference latency</dt><dd>{monitoring.inferenceDurationMs === null ? "Unavailable" : `${monitoring.inferenceDurationMs.toFixed(1)} ms`}</dd></div>
           <div><dt>Left eye EAR</dt><dd>{drowsiness.leftEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>Right eye EAR</dt><dd>{drowsiness.rightEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>Combined EAR</dt><dd>{drowsiness.combinedEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>EAR thresholds (left / right)</dt><dd>{(calibration.calibration?.thresholds?.left ?? DROWSINESS_CONFIG.initialEarThreshold).toFixed(3)} / {(calibration.calibration?.thresholds?.right ?? DROWSINESS_CONFIG.initialEarThreshold).toFixed(3)}</dd></div>
-          <div><dt>Eye closure duration</dt><dd>{(drowsiness.closureDurationMs / 1000).toFixed(1)} s</dd></div>
           <div><dt>Eye closure percentage</dt><dd>{drowsiness.eyeClosurePercentage === null ? "Insufficient valid coverage" : `${drowsiness.eyeClosurePercentage.toFixed(1)}% EAR-based proxy`}</dd></div>
+          <div><dt>Monitoring coverage</dt><dd>{elapsed ? `${((sessionStats?.monitoredMs ?? 0) / elapsed * 100).toFixed(1)}%` : "0.0%"}</dd></div>
           <div><dt>Rolling window coverage</dt><dd>{drowsiness.eyeWindowCoveragePercent.toFixed(1)}%</dd></div>
           <div><dt>Observation frequency</dt><dd>{drowsiness.observationFrequencyHz.toFixed(1)} Hz</dd></div>
           <div><dt>Observation gap</dt><dd>{drowsiness.observationGapMs === null ? "Unavailable" : `${drowsiness.observationGapMs.toFixed(0)} ms`}</dd></div>
@@ -274,14 +277,16 @@ export default function CameraEmotion() {
           <div><dt>Prolonged closures</dt><dd>{drowsiness.prolongedClosureEvents}</dd></div>
           <div><dt>Repeated events in window</dt><dd>{drowsiness.repeatedEventCount}</dd></div>
           <div><dt>Maximum validated closure</dt><dd>{displayTime(drowsiness.maximumClosureMs)}</dd></div>
-          <div><dt>Mouth opening indicator</dt><dd>{drowsiness.mouthIndicator}{drowsiness.mar === null ? "" : ` (MAR ${drowsiness.mar.toFixed(2)})`}</dd></div>
         </dl>
+          <p>Rejected eye observations: {Object.entries(drowsiness.rejectedObservations).map(([reason, count]) => `${reason.replaceAll("-", " ")} (${count})`).join(", ") || "None"}.</p>
+          {calibration.calibration && <p>Open-eye baseline {calibration.calibration.openBaseline.toFixed(3)} ? closed-eye baseline {calibration.calibration.closedBaseline?.toFixed(3) ?? "unverified"}.</p>}
+          {calibration.sampleCounts && <p>Accepted calibration frames: {calibration.sampleCounts.open} open, {calibration.sampleCounts.natural} natural, {calibration.sampleCounts.closed} closed.</p>}
+          {Object.entries(calibration.rejected).map(([reason, count]) => <p key={reason}>{reason.replaceAll("-", " ")}: {count} calibration frames rejected</p>)}
+        {drowsiness.events.length > 0 && <div><h3>Temporary prolonged-closure events</h3><ul>{drowsiness.events.map((event) => <li key={event.id}>{new Date(event.timestamp).toLocaleTimeString()} · validated closure at least {displayTime(event.closureDurationMs)} · left/right EAR means {event.leftEarMean?.toFixed(3) ?? "—"}/{event.rightEarMean?.toFixed(3) ?? "—"} · {event.repeated ? "repeated event" : "single event"}{event.alertDismissed ? " · feedback recorded" : ""}</li>)}</ul></div>}
+        </details>
         <section className="calibration-panel" aria-label="Personal eye calibration">
           <h3>Optional personal calibration</h3>
           <p>{calibration.message}</p>
-          {calibration.calibration && <p>Open-eye baseline {calibration.calibration.openBaseline.toFixed(3)}; closed-eye baseline {calibration.calibration.closedBaseline?.toFixed(3) ?? "not collected"}; threshold {calibration.calibration.threshold.toFixed(3)}; {calibration.observationCount} observations; quality {calibration.calibration.quality}.</p>}
-          {calibration.sampleCounts && <p>Accepted frames: {calibration.sampleCounts.open} open, {calibration.sampleCounts.natural} natural, {calibration.sampleCounts.closed} closed.</p>}
-          {Object.entries(calibration.rejected).map(([reason, count]) => <p key={reason}>{reason}: {count} rejected</p>)}
           {calibration.stage === "idle" || calibration.stage === "failed" || calibration.stage === "complete" ? <button className="secondary-button" disabled={!cameraConsent || drowsiness.monitoringAvailability !== "available"} onClick={calibration.start}>{calibration.calibration ? "Recalibrate" : "Start calibration"}</button> : <span>Calibration stage: {calibration.stage} ({calibration.observationCount} observations)</span>}
           {calibration.stage === "choose-closed" && <><button className="secondary-button" disabled={drowsiness.monitoringAvailability !== "available"} onClick={calibration.collectClosed}>Collect optional brief closed-eye sample</button><button className="secondary-button" onClick={calibration.finishOpenOnly}>Finish with open-eye baseline</button></>}
           {["open", "natural", "closed"].includes(calibration.stage) && <button className="secondary-button" onClick={() => calibration.cancel()}>Cancel calibration</button>}
@@ -293,10 +298,13 @@ export default function CameraEmotion() {
           <label>Alarm volume <input type="range" min="0" max="0.3" step="0.01" value={audio.volume} onChange={(event) => audio.setVolume(event.target.value)} /></label>
           {!audio.enabled
             ? <button className="secondary-button" disabled={!audio.allowed} onClick={audio.enable}>Enable alarm audio</button>
-            : <><button className="secondary-button" disabled={!audio.canTest} onClick={audio.test}>Test alarm sound</button><button className="secondary-button" onClick={audio.disable}>Mute audio</button></>}
+            : <><button className="secondary-button" disabled={!audio.canTest} onClick={audio.test}>Test Alarm Sound</button><button className="secondary-button" onClick={audio.disable}>Mute audio</button></>}
           <p role="status">Audio: {audio.status}</p>
         </section>
-        {currentAlert && !alarmDismissed && <aside className="drowsiness-alert" role="alert">
+
+      </>}
+    </section>}
+        {currentAlert && !alarmDismissed && <aside className="drowsiness-alert workspace-eye-alarm" role="alert">
           <h3>Take a short break</h3>
           <p>{currentAlert.repeated ? DROWSINESS_MESSAGES.rest : DROWSINESS_MESSAGES.sustained}</p>
           <div>
@@ -313,18 +321,13 @@ export default function CameraEmotion() {
             }}>Report incorrect alert</button>
           </div>
         </aside>}
-        {drowsiness.events.length > 0 && <div><h3>Temporary prolonged-closure events</h3><ul>{drowsiness.events.map((event) => <li key={event.id}>{new Date(event.timestamp).toLocaleTimeString()} · validated closure at least {displayTime(event.closureDurationMs)} · left/right EAR means {event.leftEarMean?.toFixed(3) ?? "—"}/{event.rightEarMean?.toFixed(3) ?? "—"} · {event.repeated ? "repeated event" : "single event"}{event.alertDismissed ? " · feedback recorded" : ""}</li>)}</ul></div>}
-      </>}
-    </section>}
     {active && <section className="summary-grid" aria-label="Current session statistics">
       <article className="content-card"><h2>Session statistics</h2><dl className="monitoring-stats">
         <div><dt>Elapsed active time</dt><dd>{displayTime(elapsed)}</dd></div>
         <div><dt>Valid monitored time</dt><dd>{displayTime(sessionStats?.monitoredMs ?? 0)}</dd></div>
         <div><dt>Face-present time</dt><dd>{displayTime(sessionStats?.facePresentMs ?? 0)}</dd></div>
-        <div><dt>Monitoring coverage</dt><dd>{elapsed ? `${((sessionStats?.monitoredMs ?? 0) / elapsed * 100).toFixed(1)}%` : "0.0%"}</dd></div>
         <div><dt>Expression observations</dt><dd>{sessionStats?.validExpressionObservations ?? 0}</dd></div>
       </dl></article>
-      <article className="content-card"><h2>Monitoring quality</h2><p>{monitoring.qualityStatus}</p><p>Face absence, reading, or looking away is not labeled as distraction.</p><p>Landmark readiness: {monitoring.landmarkModelStatus}.</p></article>
     </section>}
     {study.snapshot.record && ["COMPLETED", "CANCELLED"].includes(phase) && <section className="content-card session-summary" aria-labelledby="session-summary-title"><h2 id="session-summary-title">Session summary</h2><p>{study.snapshot.record.session_title} · {study.snapshot.record.status}</p><dl className="monitoring-stats"><div><dt>Active focus</dt><dd>{displayTime(study.snapshot.record.active_focus_seconds * 1000)}</dd></div><div><dt>Break time</dt><dd>{displayTime(study.snapshot.record.break_seconds * 1000)}</dd></div><div><dt>Paused time</dt><dd>{displayTime(study.snapshot.record.paused_seconds * 1000)}</dd></div><div><dt>Completed focus cycles</dt><dd>{study.snapshot.record.completed_focus_cycles}</dd></div><div><dt>Monitoring coverage</dt><dd>{!study.snapshot.record.camera_enabled ? "Not monitored" : `${study.snapshot.summary?.monitoringCoveragePercent?.toFixed(1) ?? "0.0"}%`}</dd></div></dl><p><Link to="/sessions">View temporary session history</Link> · <Link to="/dashboard">Dashboard</Link></p><p>These time totals describe recorded timer activity; they are not a focus or learning score.</p></section>}
     {!active && session.status === "idle" && <p className="privacy-note">The camera is off. Start a session first; camera monitoring still requires separate consent.</p>}

@@ -157,3 +157,15 @@
 
 .drowsiness-alert h3 { margin: 0; }
 .drowsiness-alert > div { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.eye-diagnostics { margin-block: 1rem; }
+.eye-diagnostics summary { cursor: pointer; font-weight: 650; }
+.workspace-eye-alarm {
+  position: fixed;
+  z-index: 50;
+  inset: auto 1rem max(1rem, env(safe-area-inset-bottom)) auto;
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  box-shadow: 0 12px 32px #401b1b33;
+}
