@@ -2,7 +2,11 @@ import { DEFAULT_SESSION_CONFIG, validateSessionConfig } from "../config/timerPr
 
 export const SESSION_PHASES = Object.freeze(["READY", "FOCUS_ACTIVE", "FOCUS_PAUSED", "BREAK_ACTIVE", "BREAK_PAUSED", "AWAITING_NEXT_INTERVAL", "COMPLETED", "CANCELLED"]);
 export const SESSION_HISTORY_LIMIT = 100;
-const MAX_OBSERVED_GAP_MS = 5000;
+const FOREGROUND_GAP_MS = 5000;
+// Background browsers can batch callbacks around once a minute.
+const BACKGROUND_GAP_MS = 90_000;
+const CLOCK_DRIFT_TOLERANCE_MS = 2000;
+const running = (phase) => phase === "FOCUS_ACTIVE" || phase === "BREAK_ACTIVE";
 const copyRecord = (record) => record ? structuredClone(record) : null;
 export const localDateKey = (timestamp) => {
   const date = new Date(timestamp);
@@ -37,7 +41,7 @@ export function createStudySessionRecord(config, { id, createdAt, startedAt }) {
     subject_id: null, subject_label: config.subjectLabel || null, task_id: config.taskId,
     status: "in-progress", created_at: createdAt, started_at: startedAt, ended_at: null,
     planned_focus_seconds: planned, active_focus_seconds: 0, paused_seconds: 0,
-    break_seconds: 0, interrupted_seconds: 0, elapsed_session_seconds: 0,
+    break_seconds: 0, interrupted_seconds: 0, unverified_focus_seconds: 0, unverified_elapsed_seconds: 0, elapsed_session_seconds: 0,
     planned_focus_cycles: config.mode === "stopwatch" ? null : config.focusCycles,
     completed_focus_cycles: 0, camera_enabled: false,
     monitored_seconds: 0, valid_monitoring_seconds: 0, face_present_seconds: 0,
@@ -56,6 +60,7 @@ export function calculateSessionStatistics(record) {
   return {
     plannedFocusSeconds: planned,
     activeFocusSeconds: active,
+    unverifiedFocusSeconds: Math.max(0, Number(record.unverified_focus_seconds) || 0),
     breakSeconds: Math.max(0, Number(record.break_seconds) || 0),
     pausedSeconds: Math.max(0, Number(record.paused_seconds) || 0),
     elapsedSessionSeconds: Math.max(0, Number(record.elapsed_session_seconds) || 0),
@@ -86,6 +91,9 @@ export class StudySessionController {
     this.lastMono = null;
     this.lastWall = null;
     this.startedMono = null;
+    this.clockSuspensionMs = 0;
+    this.background = false;
+    this.suspended = false;
     this.pauseStartedMono = null;
     this.breakKind = null;
     this.eventSequence = 0;
@@ -109,6 +117,8 @@ export class StudySessionController {
     const id = makeId("study", wall);
     this.record = createStudySessionRecord(this.config, { id, createdAt: wall, startedAt: wall });
     this.phase = "FOCUS_ACTIVE";
+    this.clockSuspensionMs = 0;
+    this.suspended = false;
     this.startedMono = mono; this.lastMono = mono; this.lastWall = wall;
     this.remainingMs = this.config.mode === "stopwatch" ? null : this.config.focusSeconds * 1000;
     this.elapsedIntervalMs = 0; this.currentInterval = null; this.currentBreak = null;
@@ -119,26 +129,53 @@ export class StudySessionController {
     return true;
   }
 
+  setBackground(background) {
+    const snapshot = this.tick();
+    this.background = background;
+    return snapshot;
+  }
+
+  suspend() {
+    this.tick();
+    this.suspended = true;
+  }
+
   tick() {
     if (!this.record || !["FOCUS_ACTIVE", "FOCUS_PAUSED", "BREAK_ACTIVE", "BREAK_PAUSED"].includes(this.phase)) return this.snapshot();
-    const mono = this.clock.monoNow(); const wall = this.clock.wallNow();
-    let delta = mono - this.lastMono;
-    if (!Number.isFinite(delta) || delta < 0) delta = 0;
-    if (delta > MAX_OBSERVED_GAP_MS && ["FOCUS_ACTIVE", "BREAK_ACTIVE"].includes(this.phase)) {
-      this.record.interrupted_seconds += delta / 1000;
-      this.lastMono = mono; this.lastWall = wall; this.pauseStartedMono = mono;
-      this.cameraConsentEpoch += 1;
-      this.phase = this.phase === "FOCUS_ACTIVE" ? "FOCUS_PAUSED" : "BREAK_PAUSED";
-      this.lastObservationMono = null;
-      this.#updateElapsed(mono);
-      this.emit("SESSION_PAUSED", wall, { reason: "delayed-callback" });
-      return this.snapshot();
+    const mono = this.clock.monoNow();
+    const wall = this.clock.wallNow();
+    const monoDelta = Math.max(0, mono - this.lastMono);
+    const wallDelta = wall - this.lastWall;
+    const clockChanged = Math.abs(wallDelta - monoDelta) > CLOCK_DRIFT_TOLERANCE_MS;
+    // A forward wall gap can include sleep on platforms where the monotonic clock stops.
+    // Treat that elapsed time as unverified. A backward adjustment never reverses a timer.
+    const delta = clockChanged && (this.background || this.suspended) ? Math.max(monoDelta, wallDelta) : monoDelta;
+    const uncertain = this.suspended || clockChanged || delta > (this.background ? BACKGROUND_GAP_MS : FOREGROUND_GAP_MS);
+    this.suspended = false;
+    this.clockSuspensionMs += delta - monoDelta;
+
+    let remainingDelta = delta;
+    while (running(this.phase) && this.remainingMs !== null && remainingDelta >= this.remainingMs) {
+      const consumed = this.remainingMs;
+      remainingDelta -= consumed;
+      const intervalStart = this.currentInterval?.started_at ?? this.currentBreak?.started_at;
+      const deadline = Math.max(intervalStart, Math.min(wall, this.lastWall + consumed));
+      this.#advance(consumed, deadline, uncertain);
+      const deadlineMono = mono - Math.min(monoDelta, remainingDelta);
+      if (this.phase === "FOCUS_ACTIVE") this.#completeFocus(deadlineMono, deadline, !uncertain);
+      else this.#completeBreak(deadlineMono, deadline, !uncertain);
+      if (!running(this.phase)) {
+        this.record.interrupted_seconds += remainingDelta / 1000;
+        if (this.phase === "COMPLETED") {
+          this.record.elapsed_session_seconds = Math.max(0, this.record.elapsed_session_seconds - remainingDelta / 1000);
+        }
+        remainingDelta = 0;
+        break;
+      }
     }
-    this.#advance(delta, wall);
+    this.#advance(remainingDelta, wall, uncertain);
     this.lastMono = mono; this.lastWall = wall;
-    if (this.phase === "FOCUS_ACTIVE" && this.remainingMs !== null && this.remainingMs <= 0) this.#completeFocus(mono, wall);
-    if (this.phase === "BREAK_ACTIVE" && this.remainingMs !== null && this.remainingMs <= 0) this.#completeBreak(mono, wall);
-    this.#updateElapsed(mono);
+    if (this.phase !== "COMPLETED") this.#updateElapsed(mono);
     return this.snapshot();
   }
 
@@ -156,10 +193,8 @@ export class StudySessionController {
 
   resume() {
     if (!["FOCUS_PAUSED", "BREAK_PAUSED"].includes(this.phase)) return false;
+    this.tick();
     const mono = this.clock.monoNow(); const wall = this.clock.wallNow();
-    let delta = mono - this.lastMono;
-    if (!Number.isFinite(delta) || delta < 0) delta = 0;
-    this.#advance(delta, wall);
     this.pauseStartedMono = null; this.lastMono = mono; this.lastWall = wall;
     this.phase = this.phase === "FOCUS_PAUSED" ? "FOCUS_ACTIVE" : "BREAK_ACTIVE";
     this.emit("SESSION_RESUMED", wall, { phase: this.phase });
@@ -192,13 +227,13 @@ export class StudySessionController {
     return true;
   }
 
-  continueNext() {
+  continueNext(mono = this.clock.monoNow(), wall = this.clock.wallNow()) {
     if (this.phase !== "AWAITING_NEXT_INTERVAL" || !this.pendingNext) return false;
     const pending = this.pendingNext; this.pendingNext = null;
     if (pending.kind === "resume-current") {
       this.remainingMs = pending.remainingMs ?? this.remainingMs;
-      this.#startFocus(this.clock.monoNow(), this.clock.wallNow(), true);
-    } else this.#startFocus(this.clock.monoNow(), this.clock.wallNow());
+      this.#startFocus(mono, wall, true);
+    } else this.#startFocus(mono, wall);
     return true;
   }
 
@@ -243,6 +278,8 @@ export class StudySessionController {
   }
 
   recordDrowsinessEvent() { if (!this.record || this.phase !== "FOCUS_ACTIVE") return false; this.record.camera_enabled = true; this.record.drowsiness_event_count += 1; return true; }
+  clearMonitoringContinuity() { this.lastObservationMono = null; }
+
   recordIncorrectAlert() { if (!this.record || this.phase !== "FOCUS_ACTIVE") return false; this.record.incorrect_alert_count += 1; return true; }
 
   drainEvents() { const result = this.events; this.events = []; return result; }
@@ -253,19 +290,21 @@ export class StudySessionController {
     if (["FOCUS_ACTIVE", "BREAK_ACTIVE"].includes(this.phase) && Number.isFinite(this.lastMono)) elapsed += Math.max(0, now - this.lastMono);
     const isStopwatch = this.config.mode === "stopwatch";
     const currentIntervalElapsed = this.currentInterval ? this.currentInterval.active_ms + (this.phase === "FOCUS_ACTIVE" ? Math.max(0, now - this.lastMono) : 0) : 0;
-    const timerValueMs = this.phase === "FOCUS_ACTIVE" && isStopwatch ? currentIntervalElapsed
-      : this.phase === "FOCUS_ACTIVE" || this.phase === "FOCUS_PAUSED" || this.phase === "BREAK_ACTIVE" || this.phase === "BREAK_PAUSED" ? Math.max(0, this.remainingMs ?? 0) : 0;
+    const timerValueMs = (this.record?.active_focus_seconds ?? 0) * 1000
+      + (this.phase === "FOCUS_ACTIVE" && Number.isFinite(this.lastMono) ? Math.max(0, now - this.lastMono) : 0);
     return { phase: this.phase, config: { ...this.config }, record: copyRecord(this.record), focusIntervalId: this.currentInterval?.interval_id ?? null, cameraConsentEpoch: this.cameraConsentEpoch, remainingMs: isStopwatch && this.phase === "FOCUS_ACTIVE" ? null : Math.max(0, this.remainingMs ?? 0), stopwatchElapsedMs: isStopwatch ? timerValueMs : null, currentIntervalElapsedMs: currentIntervalElapsed, intervalElapsedMs: elapsed, breakKind: this.breakKind, pendingNext: this.pendingNext ? { ...this.pendingNext } : null, summary: calculateSessionStatistics(this.record) };
   }
 
-  #advance(delta, wall) {
+  #advance(delta, wall, uncertain = false) {
     if (delta <= 0 || !this.record) return;
+    if (uncertain && running(this.phase)) this.record.unverified_elapsed_seconds += delta / 1000;
     if (this.phase === "FOCUS_ACTIVE") {
       const counted = this.remainingMs === null ? delta : Math.min(delta, Math.max(0, this.remainingMs));
       this.record.active_focus_seconds += counted / 1000;
       this.elapsedIntervalMs += counted;
       if (this.currentInterval) this.currentInterval.active_ms += counted;
-      addDailyDuration(this.record, counted, this.lastWall ?? wall - counted, wall);
+      if (uncertain) this.record.unverified_focus_seconds += counted / 1000;
+      else addDailyDuration(this.record, counted, this.lastWall ?? wall - counted, wall);
       if (this.remainingMs !== null) this.remainingMs = Math.max(0, this.remainingMs - delta);
       if (counted < delta) this.record.interrupted_seconds += (delta - counted) / 1000;
     } else if (this.phase === "BREAK_ACTIVE") {
@@ -283,7 +322,7 @@ export class StudySessionController {
     this.#updateElapsed(this.clock.monoNow());
   }
 
-  #updateElapsed(mono) { if (this.record && this.startedMono !== null) this.record.elapsed_session_seconds = Math.max(0, (mono - this.startedMono) / 1000); }
+  #updateElapsed(mono) { if (this.record && this.startedMono !== null) this.record.elapsed_session_seconds = Math.max(0, (mono - this.startedMono + this.clockSuspensionMs) / 1000); }
   #clampMonitoring() {
     if (!this.record) return;
     const active = Math.max(0, this.record.active_focus_seconds);
@@ -309,7 +348,7 @@ export class StudySessionController {
     this.emit("FOCUS_INTERVAL_STARTED", wall, { cycle: this.currentInterval?.cycle ?? 1 });
   }
 
-  #completeFocus(mono, wall) {
+  #completeFocus(mono, wall, autoAdvance) {
     const id = this.currentInterval?.interval_id;
     if (!id || this.completedIds.has(id)) return;
     this.completedIds.add(id);
@@ -322,11 +361,10 @@ export class StudySessionController {
     this.pendingNext = { kind: "scheduled-break", breakKind: kind };
     this.phase = "AWAITING_NEXT_INTERVAL"; this.remainingMs = null; this.lastObservationMono = null;
     this.cameraConsentEpoch += 1;
-    if (this.config.autoBreakStart) this.#startBreak(kind, false);
+    if (autoAdvance && this.config.autoBreakStart) this.#startBreak(kind, false, mono, wall);
   }
 
-  #startBreak(kind, manual) {
-    const wall = this.clock.wallNow(); const mono = this.clock.monoNow();
+  #startBreak(kind, manual, mono = this.clock.monoNow(), wall = this.clock.wallNow()) {
     const duration = kind === "long" ? this.config.longBreakSeconds : this.config.shortBreakSeconds;
     this.breakKind = kind;
     this.phase = "BREAK_ACTIVE"; this.remainingMs = duration * 1000;
@@ -338,7 +376,7 @@ export class StudySessionController {
     return true;
   }
 
-  #completeBreak(mono, wall) {
+  #completeBreak(mono, wall, autoAdvance) {
     if (!this.currentBreak || this.currentBreak.status !== "active") return;
     const kind = this.breakKind;
     this.#closeBreak(wall, "completed");
@@ -347,7 +385,7 @@ export class StudySessionController {
     if (this.currentBreak?.manual) this.pendingNext = { kind: "resume-current", remainingMs: this.pendingNext?.remainingMs ?? this.config.focusSeconds * 1000 };
     else this.pendingNext = { kind: "next-focus" };
     this.currentBreak = null; this.breakKind = null;
-    if (this.config.autoNextFocus) this.continueNext();
+    if (autoAdvance && this.config.autoNextFocus) this.continueNext(mono, wall);
   }
 
   #closeFocusInterval(wall, status) {

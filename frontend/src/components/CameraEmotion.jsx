@@ -54,18 +54,21 @@ export default function CameraEmotion() {
   const recommendations = useNotifications();
   const { ingest: ingestRecommendation, reportAudio: reportRecommendationAudio, updateMonitoring: updateMonitoringRecommendation } = recommendations;
   const [cameraConsentEpoch, setCameraConsentEpoch] = useState(null);
+  const [suspendedCameraEpoch, setSuspendedCameraEpoch] = useState(null);
   const [stats, setStats] = useState(null);
   const [cameraWasUsed, setCameraWasUsed] = useState(false);
   const [showLandmarkOverlay, setShowLandmarkOverlay] = useState(false);
   const [timerConfig, setTimerConfig] = useState({ ...DEFAULT_SESSION_CONFIG });
   const stopMonitoringRef = useRef(() => {});
-  const requireResume = useCallback(() => { setCameraConsentEpoch(null); setShowLandmarkOverlay(false); }, []);
   const study = useStudySession();
   const phase = study.snapshot.phase;
   const active = phase === "FOCUS_ACTIVE";
   const sessionStatus = active ? "active" : phase === "FOCUS_PAUSED" ? "paused" : ["BREAK_ACTIVE", "BREAK_PAUSED", "AWAITING_NEXT_INTERVAL"].includes(phase) ? "break" : phase === "COMPLETED" ? "completed" : phase === "CANCELLED" ? "cancelled" : "idle";
   const sessionId = study.snapshot.record?.session_id ?? null;
-  const cameraConsent = active && cameraConsentEpoch === study.snapshot.cameraConsentEpoch;
+  const cameraAuthorized = active && cameraConsentEpoch === study.snapshot.cameraConsentEpoch;
+  const cameraSuspended = cameraAuthorized && suspendedCameraEpoch === cameraConsentEpoch;
+  const cameraConsent = cameraAuthorized && !cameraSuspended;
+  const clearMonitoringContinuity = study.clearMonitoringContinuity;
   const startedAt = study.snapshot.record?.started_at ?? 0;
   const recordDrowsinessEvent = study.recordDrowsinessEvent;
   const recordMonitoringObservation = study.recordMonitoringObservation;
@@ -93,10 +96,20 @@ export default function CameraEmotion() {
   const observeCalibration = calibration.observe;
   const observeDrowsiness = drowsiness.observe;
   const observeLandmarks = useCallback((result, metadata) => {
-    recordMonitoringObservation(result, { cameraConsented: cameraConsent });
+    if (result?.status === "inactive" || result?.status === "observation-gap") clearMonitoringContinuity();
+    else recordMonitoringObservation(result, { cameraConsented: cameraConsent });
     observeCalibration(result, metadata);
     observeDrowsiness(result, metadata);
-  }, [observeCalibration, observeDrowsiness, recordMonitoringObservation, cameraConsent]);
+  }, [observeCalibration, observeDrowsiness, recordMonitoringObservation, clearMonitoringContinuity, cameraConsent]);
+  const cancelCalibration = calibration.cancel;
+  const pauseEyeMonitoring = drowsiness.pause;
+  const requireResume = useCallback(() => {
+    setSuspendedCameraEpoch(cameraConsentEpoch);
+    setShowLandmarkOverlay(false);
+    cancelCalibration("Camera suspended while the page was hidden.");
+    pauseEyeMonitoring();
+    clearMonitoringContinuity();
+  }, [cameraConsentEpoch, cancelCalibration, pauseEyeMonitoring, clearMonitoringContinuity]);
   // The always-available lifecycle controller stops camera tracks on finish/logout.
   const cameraHook = useFaceMonitoring({
     sessionId: session.sessionId,
@@ -140,10 +153,11 @@ export default function CameraEmotion() {
     updateMonitoringRecommendation({ status: qualityStatus, optedIn: cameraConsent, timestamp: Date.now() });
   }, [active, cameraConsent, drowsiness.monitoringAvailability, drowsiness.monitoringQuality, monitoring.monitoringStatus, updateMonitoringRecommendation]);
 
-  const begin = (config) => { setStats(null); calibration.reset(); drowsiness.reset(); setCameraWasUsed(false); setCameraConsentEpoch(null); setShowLandmarkOverlay(false); if (config) setTimerConfig(validateSessionConfig(config, timerConfig)); study.start(config); };
+  const begin = (config) => { setSuspendedCameraEpoch(null); setStats(null); calibration.reset(); drowsiness.reset(); setCameraWasUsed(false); setCameraConsentEpoch(null); setShowLandmarkOverlay(false); if (config) setTimerConfig(validateSessionConfig(config, timerConfig)); study.start(config); };
   const pauseSession = () => { calibration.cancel("Session paused. Calibration stopped."); drowsiness.pause(); setCameraConsentEpoch(null); setShowLandmarkOverlay(false); study.pause(); };
   const resumeSession = () => { study.resume(); };
   const grantCameraConsent = (consented) => {
+    setSuspendedCameraEpoch(null);
     if (consented && active && !stats) {
       setStats(createSessionStatistics(session.sessionId, Date.now()));
       setCameraWasUsed(true);
@@ -177,12 +191,14 @@ export default function CameraEmotion() {
     setShowLandmarkOverlay(false);
     drowsiness.pause();
   };
+  const breakPhase = phase.startsWith("BREAK");
+  const stopwatchMode = study.snapshot.config?.mode === "stopwatch" && !breakPhase;
   const elapsed = active ? study.snapshot.currentIntervalElapsedMs : (study.snapshot.record?.active_focus_seconds ?? 0) * 1000;
 
   return <div className="page-stack focus-workspace">
     <header className="page-heading"><p className="eyebrow">FOCUSMIND</p><h1>Focus Workspace</h1><p>Start a temporary study session. Camera monitoring is optional and requires separate consent. Processing stays in this browser.</p></header>
     <section className="content-card session-controls" aria-label="Session controls">
-      <div><span className={`session-state state-${session.status}`} aria-live="polite">{phase.toLowerCase().replaceAll("_", " ")}</span><p>{study.snapshot.config?.mode === "stopwatch" ? "Focus time" : phase.startsWith("BREAK") ? `${study.snapshot.breakKind ?? "Study"} break remaining` : "Focus remaining"}: <strong>{displayTime(phase === "FOCUS_ACTIVE" && study.snapshot.config?.mode === "stopwatch" ? study.snapshot.stopwatchElapsedMs : study.snapshot.remainingMs ?? elapsed)}</strong></p>
+      <div><span className={`session-state state-${session.status}`} aria-live="polite">{phase.toLowerCase().replaceAll("_", " ")}</span><p>{stopwatchMode ? "Focus time" : breakPhase ? `${study.snapshot.breakKind ?? "Study"} break remaining` : "Focus remaining"}: <strong>{displayTime(stopwatchMode ? study.snapshot.stopwatchElapsedMs : study.snapshot.remainingMs ?? elapsed)}</strong></p>
         {study.snapshot.record && <p>Cycle {Math.min(study.snapshot.record.completed_focus_cycles + (active ? 1 : 0), study.snapshot.record.planned_focus_cycles ?? 1)} of {study.snapshot.record.planned_focus_cycles ?? "∞"} · {study.snapshot.record.session_title}</p>}
       </div>
       {["READY", "COMPLETED", "CANCELLED"].includes(phase) && <div className="session-setup">
@@ -195,6 +211,7 @@ export default function CameraEmotion() {
         <label><input type="checkbox" checked={timerConfig.autoNextFocus} onChange={(event) => setTimerConfig((value) => ({ ...value, autoNextFocus: event.target.checked }))} /> Start next focus interval automatically after breaks</label>
         <button className="primary-link" onClick={() => begin(timerConfig)}>Start Session</button>
       </div>}
+      {study.snapshot.record?.unverified_elapsed_seconds > 0 && <p role="status">{displayTime(study.snapshot.record.unverified_elapsed_seconds * 1000)} unverified elapsed time. Unverified focus time does not count toward your daily goal.</p>}
       {!["READY", "COMPLETED", "CANCELLED"].includes(phase) && <div className="control-actions">
         {active && <><button className="secondary-button" onClick={pauseSession}>Pause Session</button><button className="secondary-button" onClick={() => { setCameraConsentEpoch(null); study.takeBreak(); }}>Take Break</button></>}
         {phase === "FOCUS_PAUSED" || phase === "BREAK_PAUSED" ? <button className="primary-link" onClick={resumeSession}>Resume Session</button> : null}
@@ -207,7 +224,13 @@ export default function CameraEmotion() {
     {active && <section className="content-card camera-consent">
       <h2>Optional camera monitoring</h2>
       <p>Camera frames are processed locally to estimate face presence and facial expression categories. No image, video, identity profile, or facial data is uploaded. This is not an assessment of concentration or mental health.</p>
-      <label><input type="checkbox" checked={cameraConsent} onChange={(event) => grantCameraConsent(event.target.checked)} /> I consent to enable camera monitoring for this active session.</label>
+      <label><input type="checkbox" checked={cameraAuthorized} onChange={(event) => grantCameraConsent(event.target.checked)} /> I consent to enable camera monitoring for this active session.</label>
+      {cameraSuspended && <>
+        <p role="status">Camera suspended while this page was hidden. Your focus timer kept running.</p>
+        <button className="secondary-button" onClick={() => {
+          if (document.visibilityState !== "hidden" && cameraAuthorized) setSuspendedCameraEpoch(null);
+        }}>Resume Camera</button>
+      </>}
       <p>Camera-free session: you can study without enabling this option.</p>
     </section>}
     {active && cameraConsent && <section className="content-card monitoring-panel" aria-label="Live monitoring">

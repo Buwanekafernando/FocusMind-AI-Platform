@@ -53,14 +53,51 @@ describe("Phase 6 session configuration and controller", () => {
     expect(controller.snapshot().remainingMs).toBe(225_000);
   });
 
-  it("auto-pauses after a delayed callback without fabricating active time", () => {
+  it("keeps the stopwatch running through a long foreground stall without giving goal credit", () => {
     const f = fixture(); const { controller } = f;
     controller.start({ ...DEFAULT_SESSION_CONFIG, mode: "stopwatch" });
-    f.advance(30_000);
-    expect(controller.snapshot().phase).toBe("FOCUS_PAUSED");
-    expect(controller.snapshot().record.active_focus_seconds).toBe(0);
-    expect(controller.snapshot().record.interrupted_seconds).toBe(30);
-    expect(controller.drainEvents().some((event) => event.type === "SESSION_PAUSED" && event.metadata.reason === "delayed-callback")).toBe(true);
+    const snapshot = f.advance(30_000);
+    expect(snapshot).toMatchObject({ phase: "FOCUS_ACTIVE", stopwatchElapsedMs: 30_000,
+      record: { unverified_focus_seconds: 30, unverified_elapsed_seconds: 30, daily_active_seconds: {} } });
+    expect(controller.drainEvents().some((event) => event.type === "SESSION_PAUSED")).toBe(false);
+  });
+
+  it("credits ordinary throttled background time and carries over an automatically started break", () => {
+    const f = fixture(); const { controller } = f;
+    controller.start({ ...DEFAULT_SESSION_CONFIG, mode: "custom", focusSeconds: 300, shortBreakSeconds: 60, focusCycles: 2, autoBreakStart: true, autoNextFocus: true });
+    controller.setBackground(true);
+    for (let i = 0; i < 4; i += 1) f.advance(60_000);
+    const inBreak = f.advance(70_000);
+    expect(inBreak).toMatchObject({ phase: "BREAK_ACTIVE", remainingMs: 50_000, record: { active_focus_seconds: 300, break_seconds: 10, unverified_elapsed_seconds: 0 } });
+    expect(Object.values(inBreak.record.daily_active_seconds)).toEqual([300]);
+    const next = f.advance(55_000);
+    expect(next).toMatchObject({ phase: "FOCUS_ACTIVE", remainingMs: 295_000, record: { completed_focus_cycles: 1, break_seconds: 60 } });
+    const events = controller.drainEvents();
+    expect(events.filter((event) => event.type === "FOCUS_INTERVAL_COMPLETED")).toHaveLength(1);
+    expect(events.filter((event) => event.type === "BREAK_COMPLETED")).toHaveLength(1);
+  });
+
+  it("reconciles suspended time without inventing extra cycles or moving a deadline past the first interval", () => {
+    const f = fixture(); const { controller } = f;
+    controller.start({ ...DEFAULT_SESSION_CONFIG, mode: "custom", focusSeconds: 300, focusCycles: 2, autoBreakStart: true });
+    const startedAt = f.time().wall;
+    controller.setBackground(true);
+    controller.suspend();
+    const snapshot = f.advance(0, 600_000);
+    expect(snapshot).toMatchObject({ phase: "AWAITING_NEXT_INTERVAL", record: {
+      completed_focus_cycles: 1, active_focus_seconds: 300, unverified_focus_seconds: 300,
+      unverified_elapsed_seconds: 300, daily_active_seconds: {}, break_intervals: [],
+    } });
+    expect(snapshot.record.focus_intervals[0].ended_at).toBe(startedAt + 300_000);
+    expect(controller.setBackground(false).phase).toBe("AWAITING_NEXT_INTERVAL");
+    expect(controller.drainEvents().filter((event) => event.type === "FOCUS_INTERVAL_COMPLETED")).toHaveLength(1);
+  });
+
+  it("uses monotonic time for unexplained foreground wall-clock changes", () => {
+    const f = fixture(); const { controller } = f;
+    controller.start({ ...DEFAULT_SESSION_CONFIG, mode: "stopwatch" });
+    expect(f.advance(1_000, 3_600_000)).toMatchObject({ stopwatchElapsedMs: 1_000, record: { unverified_focus_seconds: 1 } });
+    expect(f.advance(1_000, -3_600_000)).toMatchObject({ stopwatchElapsedMs: 2_000, phase: "FOCUS_ACTIVE" });
   });
 
   it("supports stopwatch without countdown completion events", () => {

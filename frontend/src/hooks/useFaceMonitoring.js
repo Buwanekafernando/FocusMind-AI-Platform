@@ -39,12 +39,13 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
     let pendingExpression = false;
     let timer;
     let lastFrameAt;
+    let lastFrameWall;
     let lastStatus;
     let expressionGeneration = 0;
     let lastDisplayAt = -Infinity;
     let nextExpressionAt = 0;
     let pendingFrameReset = false;
-    const active = () => !signal.aborted && stream.active && !document.hidden;
+    const active = () => !signal.aborted && stream.active && document.visibilityState !== "hidden";
     const reportEye = (result, metadata) => callbacks.current.onLandmarkObservation?.(result, metadata);
 
     dispose.current = () => {
@@ -90,6 +91,15 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
         return;
       }
       const gap = lastFrameAt === undefined ? 0 : frame.at - lastFrameAt;
+      const wall = Date.now();
+      if (lastFrameWall !== undefined && Math.abs(wall - lastFrameWall - gap) >= config.maximumObservationGapMs) {
+        // Some platforms stop the monotonic clock during sleep. Break eye continuity first.
+        expressionGeneration += 1;
+        smoother.reset();
+        update(noExpression);
+        reportEye({ status: "observation-gap", timestamp: wall, faceCount: 0 });
+      }
+      lastFrameWall = wall;
       pendingFrameReset = false;
       lastFrameAt = frame.at;
       const timestamp = performance.timeOrigin + frame.at;
@@ -183,7 +193,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
   useEffect(() => {
     if (!enabled) return undefined;
     const visibility = () => {
-      if (document.hidden) callbacks.current.onResumeRequired?.();
+      if (document.visibilityState === "hidden") callbacks.current.onResumeRequired?.();
     };
     document.addEventListener("visibilitychange", visibility);
     return () => document.removeEventListener("visibilitychange", visibility);

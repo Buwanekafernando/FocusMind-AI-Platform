@@ -39,12 +39,18 @@ export class NotificationManager {
     return item;
   }
 
-  startSession(sessionId, timestamp = this.now()) {
+  startSession(sessionId, timestamp = this.now(), { reconciled = false } = {}) {
     if (!sessionId || !Number.isFinite(timestamp)) return this.snapshot();
     this.monitoring = { status: "inactive", optedIn: false, timestamp };
-    this.clock = { sessionId, active: true, activeSince: timestamp, activeMs: 0, status: "active" };
+    this.clock = { sessionId, active: true, activeSince: timestamp, activeMs: 0, status: "active", reconciled };
     this.ingest({ id: `session-start-${sessionId}`, type: "SESSION_STARTED", source: "study-session", sessionId, timestamp });
     return this.snapshot();
+  }
+
+  syncStudyElapsed(sessionId, elapsedMs) {
+    if (this.clock.reconciled && this.clock.sessionId === sessionId && Number.isFinite(elapsedMs)) {
+      this.clock.activeMs = Math.max(0, elapsedMs);
+    }
   }
 
   pauseSession(timestamp = this.now()) {
@@ -143,7 +149,7 @@ export class NotificationManager {
   snapshot() { return { notifications: [...this.notifications], preferences: { ...this.preferences }, activeStudyMs: this.clock.activeMs, sessionStatus: this.clock.status, unreadCount: this.notifications.filter((item) => !item.read && !item.dismissed).length, feedback: [...this.feedback] }; }
 
   #advance(timestamp) {
-    if (!Number.isFinite(timestamp) || this.clock.activeSince === null) return;
+    if (this.clock.reconciled || !Number.isFinite(timestamp) || this.clock.activeSince === null) return;
     const delta = Math.max(0, timestamp - this.clock.activeSince);
     this.clock.activeMs += delta;
     this.clock.activeSince = timestamp;

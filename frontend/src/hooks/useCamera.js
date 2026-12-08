@@ -5,34 +5,35 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
   const generationRef = useRef(0);
   const streamRef = useRef(null);
   const [status, setStatus] = useState("inactive");
-  const stopRef = useRef(() => {});
+  const onStoppedRef = useRef(onStopped);
+  useEffect(() => { onStoppedRef.current = onStopped; }, [onStopped]);
 
-  const stop = useCallback(() => stopRef.current(), []);
-  stopRef.current = () => {
+  const stop = useCallback(() => {
     generationRef.current += 1;
     const stream = streamRef.current;
     streamRef.current = null;
     stream?.getTracks().forEach((track) => track.stop());
     if (videoRef?.current) videoRef.current.srcObject = null;
     setStatus("inactive");
-    onStopped?.();
-  };
+    onStoppedRef.current?.();
+  }, [videoRef]);
 
   useEffect(() => {
-    if (!enabled) { stop(); return undefined; }
+    if (!enabled) return undefined;
     const generation = ++generationRef.current;
     let disposed = false;
     let stream = null;
     const videoElement = videoRef.current;
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") stopRef.current();
-      else if (status === "inactive") onUnavailable?.("resume-required", "Monitoring stopped while this tab was hidden. Resume it intentionally when ready.");
+      if (document.visibilityState === "hidden") stop();
     };
     const onTrackEnded = () => {
-      stopRef.current();
+      if (disposed || generation !== generationRef.current) return;
+      stop();
       onUnavailable?.("disconnected", "Camera disconnected. You can continue studying without monitoring.");
     };
     const start = async () => {
+      if (document.visibilityState === "hidden") return;
       if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
         onUnavailable?.("unavailable", "Camera access requires HTTPS or localhost."); return;
       }
@@ -51,10 +52,11 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
         video.srcObject = stream;
         stream.getTracks().forEach((track) => track.addEventListener("ended", onTrackEnded, { once: true }));
         await video.play().catch(() => {});
-        if (disposed || generation !== generationRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+        if (disposed || generation !== generationRef.current) return;
         setStatus("active");
         onStream?.(stream);
       } catch (error) {
+        if (disposed || generation !== generationRef.current) return;
         const message = error?.name === "NotAllowedError" ? "Camera permission was denied. You can continue without monitoring."
           : error?.name === "NotFoundError" ? "No camera was found. You can continue without monitoring."
             : "Camera unavailable. You can continue studying without monitoring.";
@@ -68,16 +70,15 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
       disposed = true;
       generationRef.current += 1;
       document.removeEventListener("visibilitychange", onVisibility);
+      stream?.getTracks().forEach((track) => track.removeEventListener("ended", onTrackEnded));
       if (streamRef.current === stream) {
         streamRef.current = null;
-        stream?.getTracks().forEach((track) => { track.removeEventListener("ended", onTrackEnded); track.stop(); });
+        stream?.getTracks().forEach((track) => track.stop());
       }
       if (videoElement) videoElement.srcObject = null;
       onStopped?.();
     };
-  // `status` is intentionally excluded: visibility uses the latest state only to require explicit resumption.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, onStream, onUnavailable, onStopped, restartKey, stop, videoRef]);
 
-  return { status, stop };
+  return { status: enabled ? status : "inactive", stop };
 }

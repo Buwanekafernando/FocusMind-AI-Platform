@@ -92,6 +92,7 @@ export function NotificationProvider({ children }) {
   }, [audioService]);
   const actions = useMemo(() => ({
     ingest: (event) => call("ingest", event),
+    syncStudyElapsed: (...args) => manager.syncStudyElapsed(...args),
     startSession: (...args) => call("startSession", ...args),
     pauseSession: (...args) => call("pauseSession", ...args),
     resumeSession: (...args) => call("resumeSession", ...args),
@@ -108,7 +109,7 @@ export function NotificationProvider({ children }) {
     reset: () => { window.clearTimeout(toastTimer.current); toastPriority.current = null; setToast(null); audioEnabledRef.current = false; audioService.disable(); setAudioEnabled(false); setAudioStatus("Enable audio to hear alarms"); setAudioPlayedCount(0); return call("reset"); },
     clearToast: () => { toastPriority.current = null; setToast(null); },
     enableAudio, disableAudio, playDrowsinessAudio, playTimerAudio, playTestSound, setAudioVolume, stopDrowsinessAudio,
-  }), [audioService, call, disableAudio, enableAudio, playDrowsinessAudio, playTestSound, playTimerAudio, setAudioVolume, stopDrowsinessAudio]);
+  }), [audioService, call, manager, disableAudio, enableAudio, playDrowsinessAudio, playTestSound, playTimerAudio, setAudioVolume, stopDrowsinessAudio]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {

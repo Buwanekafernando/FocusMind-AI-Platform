@@ -60,6 +60,7 @@ describe('Focus workspace monitoring privacy lifecycle', () => {
     cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     vi.clearAllMocks();
     localStorage.clear();
   });
@@ -140,6 +141,21 @@ describe('Focus workspace monitoring privacy lifecycle', () => {
     if (failure === "initialization failure") expect(runExpressions).not.toHaveBeenCalled();
     else expect(runExpressions).toHaveBeenCalledWith(expect.any(HTMLVideoElement), expect.any(Number), expect.objectContaining({ width: expect.any(Number), height: expect.any(Number) }));
     stop.mockClear();
+    if (failure === "pending inference") {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect(stop).toHaveBeenCalled();
+      expect(screen.queryByRole("heading", { name: "Take a short break" })).not.toBeInTheDocument();
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      expect(getUserMedia).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole("button", { name: "Resume Camera" }));
+      await act(() => vi.advanceTimersByTimeAsync(4800));
+      expect(screen.queryByRole("heading", { name: "Take a short break" })).not.toBeInTheDocument();
+      expect(play).toHaveBeenCalledOnce();
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      return;
+    }
     detectEyeFrame.mockReturnValue(mediaPipeEyes(0.30));
     await act(() => vi.advanceTimersByTimeAsync(220));
     expect(screen.queryByRole("heading", { name: "Take a short break" })).not.toBeInTheDocument();
@@ -194,15 +210,15 @@ describe('Focus workspace monitoring privacy lifecycle', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /i consent to enable camera monitoring/i }));
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange'));
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
     await waitFor(() => expect(stop).toHaveBeenCalledOnce());
-    expect(screen.queryByRole('checkbox', { name: /i consent to enable camera monitoring/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause Session' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: /i consent to enable camera monitoring/i })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Resume Session' })).not.toBeInTheDocument();
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
     expect(getUserMedia).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: 'Resume Session' }));
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: /i consent to enable camera monitoring/i })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('checkbox', { name: /i consent to enable camera monitoring/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Resume Camera' }));
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     window.dispatchEvent(new Event('auth:logout'));
     await waitFor(() => expect(stop).toHaveBeenCalledTimes(2));
