@@ -264,7 +264,7 @@ export default function CameraEmotion() {
           <div><dt>Left eye EAR</dt><dd>{drowsiness.leftEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>Right eye EAR</dt><dd>{drowsiness.rightEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>Combined EAR</dt><dd>{drowsiness.combinedEar?.toFixed(3) ?? "Unavailable"}</dd></div>
-          <div><dt>Active EAR threshold</dt><dd>{calibration.calibration?.threshold?.toFixed(3) ?? DROWSINESS_CONFIG.initialEarThreshold.toFixed(2)} {calibration.calibration ? "(personal)" : "(experimental default)"}</dd></div>
+          <div><dt>EAR thresholds (left / right)</dt><dd>{(calibration.calibration?.thresholds?.left ?? DROWSINESS_CONFIG.initialEarThreshold).toFixed(3)} / {(calibration.calibration?.thresholds?.right ?? DROWSINESS_CONFIG.initialEarThreshold).toFixed(3)}</dd></div>
           <div><dt>Eye closure duration</dt><dd>{(drowsiness.closureDurationMs / 1000).toFixed(1)} s</dd></div>
           <div><dt>Eye closure percentage</dt><dd>{drowsiness.eyeClosurePercentage === null ? "Insufficient valid coverage" : `${drowsiness.eyeClosurePercentage.toFixed(1)}% EAR-based proxy`}</dd></div>
           <div><dt>Rolling window coverage</dt><dd>{drowsiness.eyeWindowCoveragePercent.toFixed(1)}%</dd></div>
@@ -280,6 +280,8 @@ export default function CameraEmotion() {
           <h3>Optional personal calibration</h3>
           <p>{calibration.message}</p>
           {calibration.calibration && <p>Open-eye baseline {calibration.calibration.openBaseline.toFixed(3)}; closed-eye baseline {calibration.calibration.closedBaseline?.toFixed(3) ?? "not collected"}; threshold {calibration.calibration.threshold.toFixed(3)}; {calibration.observationCount} observations; quality {calibration.calibration.quality}.</p>}
+          {calibration.sampleCounts && <p>Accepted frames: {calibration.sampleCounts.open} open, {calibration.sampleCounts.natural} natural, {calibration.sampleCounts.closed} closed.</p>}
+          {Object.entries(calibration.rejected).map(([reason, count]) => <p key={reason}>{reason}: {count} rejected</p>)}
           {calibration.stage === "idle" || calibration.stage === "failed" || calibration.stage === "complete" ? <button className="secondary-button" disabled={!cameraConsent || drowsiness.monitoringAvailability !== "available"} onClick={calibration.start}>{calibration.calibration ? "Recalibrate" : "Start calibration"}</button> : <span>Calibration stage: {calibration.stage} ({calibration.observationCount} observations)</span>}
           {calibration.stage === "choose-closed" && <><button className="secondary-button" disabled={drowsiness.monitoringAvailability !== "available"} onClick={calibration.collectClosed}>Collect optional brief closed-eye sample</button><button className="secondary-button" onClick={calibration.finishOpenOnly}>Finish with open-eye baseline</button></>}
           {["open", "natural", "closed"].includes(calibration.stage) && <button className="secondary-button" onClick={() => calibration.cancel()}>Cancel calibration</button>}

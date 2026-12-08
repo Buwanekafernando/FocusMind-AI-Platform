@@ -15,6 +15,7 @@ export const DROWSINESS_CONFIG = Object.freeze({
   calibrationMinimumClosedSamples: 4,
   calibrationOpenDurationMs: 5000,
   calibrationNaturalDurationMs: 2000,
+  calibrationClosedSettleMs: 400,
   calibrationClosedDurationMs: 1500,
   calibrationMaximumMad: 0.05,
   calibrationMinimumSeparation: 0.05,

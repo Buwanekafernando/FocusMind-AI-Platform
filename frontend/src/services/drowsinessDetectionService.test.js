@@ -116,6 +116,28 @@ describe("drowsiness state service", () => {
     expect(service.snapshot()).toMatchObject({ eyeState: "open", events: [] });
   });
 
+  it("uses independent eye thresholds and leaves a unilateral result unavailable", () => {
+    const service = new DrowsinessDetectionService();
+    const settings = { thresholds: { left: 0.24, right: 0.16 } };
+    for (let timestamp = 0; timestamp <= 6200; timestamp += 200) {
+      service.observe(face(timestamp, 0.19), settings);
+    }
+    expect(service.snapshot()).toMatchObject({ eyeState: "unavailable", closureDurationMs: 0, alarm: null });
+  });
+
+  it("drops a late or duplicate observation even while an alarm is active", () => {
+    const service = new DrowsinessDetectionService();
+    feedRange(service, 0, 1000, 0.3);
+    expect(feedRange(service, 1200, 6200, 0.08).alarm).toBeTruthy();
+    expect(service.observe(face(6400, 0.08), { frameAgeMs: 750 })).toMatchObject({
+      alarm: null, monitoringQuality: "stale-observation", closureDurationMs: 0,
+    });
+    service.observe(face(6600, 0.08));
+    expect(service.observe(face(6600, 0.08))).toMatchObject({
+      alarm: null, monitoringQuality: "invalid-observation-time",
+    });
+  });
+
   it("dismisses one closure without rearming until the user reopens their eyes", () => {
     const service = new DrowsinessDetectionService();
     feedRange(service, 0, 1000, 0.3);

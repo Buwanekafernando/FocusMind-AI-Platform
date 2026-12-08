@@ -298,6 +298,7 @@ export function FocusMindDiagnostic() {
 
   return <><style>{styles}</style><main>
     <h1>FocusMind computer vision diagnostics</h1>
+    <p><a href="./eye-monitoring.html">Open the side-by-side eye monitoring diagnostics</a></p>
     <p className="muted">Development-only local diagnostic. Images and video remain in this browser and are never submitted or saved.</p>
     <div className="notice"><strong>Privacy:</strong> no microphone, uploads, recording, backend calls, facial identity, or persistent landmark storage. Webcam stays off until consent and the Start button.</div>
     <section>

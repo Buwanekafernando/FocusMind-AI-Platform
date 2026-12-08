@@ -172,6 +172,32 @@ The existing development-only diagnostic page (`http://localhost:5173/devtools/l
 5. Repeat in separate attempts to verify muting, dismissing, pausing, ending, disabling the camera, and losing a reliable view of the face each stop a live alarm. With audio muted, the visual warning should still appear. Turn visibly away or move out of frame before five seconds and confirm that the counter resets. An uninterrupted alarm is capped at 15 seconds of sound.
 6. Start a camera-free session and verify that the timer works without camera permission. For a synthetic threshold and reopening check without a webcam or account, open `http://localhost:5173/devtools/landmark-model-check.html` and run the synthetic eye scenario.
 
+## Phase 6.2 eye monitoring diagnostics
+
+From the repository root in PowerShell, install the frontend dependencies and download Google's versioned development model. A separate download keeps the model bundle outside the repository and production build.
+
+```powershell
+cd frontend
+npm.cmd ci
+curl.exe --fail --location --output devtools/face_landmarker.task "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+Get-FileHash devtools/face_landmarker.task -Algorithm SHA256
+npm.cmd run dev -- --host localhost --port 5173 --strictPort
+```
+
+The expected SHA-256 is `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`. Open [Eye monitoring diagnostics](http://localhost:5173/devtools/eye-monitoring.html). The page has no login, FastAPI, or MongoDB dependency. Both models read the same sampled webcam frame. The MediaPipe runtime and model load from localhost. Stopping the camera or hiding the tab releases the webcam and clears the previews, calibration measurements, and trial summaries. The page does not save or upload webcam data. MediaPipe is excluded from the production build and Focus Workspace keeps face-api.js.
+
+1. Click **Test Alarm Sound** before turning on the camera. You should hear roughly 2.4 seconds of repeating tones. Adjust **Volume**, then choose **Enable audio** for live tests. Select which model is audible. Both still show independent visual warnings.
+2. Check **I consent to local webcam processing**, click **Start camera**, and wait for both models to report ready. Sit facing the webcam with your eyes comfortably open. Confirm that frame IDs advance, the eye outlines follow your eyelids, and valid observations show **Open**. EAR labels are image-side; MediaPipe blendshape labels are anatomical.
+3. For each model, click **Collect open-eye baseline** and follow the prompts through natural blinking. Then click **Collect closed-eye baseline** and close both eyes comfortably while the short sample is collected. Inspect the two baselines, active thresholds, accepted counts, and any rejection reasons. Open-only calibration marks the closed-eye response unverified. Raw EAR shows the latest predicted geometry. Validated EAR shows the same measurements after quality and continuity checks. There is no extra EAR smoothing.
+4. In **Guided tests**, run **Open eyes**, **Natural blinking**, **Left-eye closure**, **Right-eye closure**, and **Short bilateral closure** in order. Allow the two-second preparation interval. The alarm should stay idle. A wink can display **Unavailable**. Compare the trial medians, accepted states, rejected samples, and latency.
+5. Run **Five-second closure**, then **Reopening**, selecting each model as the audible source in separate attempts. With validated bilateral closure, expect one short-break warning and repeating sound on the first sample at or after five seconds. Reopen and check that the sound and warning stop. The alarm should stay silent with audio muted and stops after a maximum of 15 seconds. If the test fails, record the trial statistics and rejection reasons without screenshots or facial coordinates.
+6. Turn away, out of frame, or introduce a consenting second subject. Confirm that unreliable observations interrupt closure. Mute or stop the camera while sounding. Separately verify pause, end, camera disable and camera-free sessions in the production Focus Workspace. Repeat the comparison with normal and dimmer light and with glasses if worn.
+
+The comparison uses MediaPipe's CPU/WASM path with a two-face detection limit so it can reject multi-face observations. Its blink blendshapes are displayed and summarized for analysis. Both alarm paths use validated per-eye EAR. The two models run sequentially on each sampled frame, so the displayed cadence is the comparison workload. Main-thread contention, occlusion, and model geometry can limit closure evidence. A browser without frame callbacks falls back to increasing video playback time, which is a weaker freshness signal. Live calibration and alarm behavior require webcam verification.
+
+The pinned `@mediapipe/tasks-vision@0.10.21` package declares Apache-2.0, as do Google's Face Mesh V2, Blendshape V2, and BlazeFace short-range model cards. This development setup downloads the official bundle directly and does not redistribute it. Confirm coverage and applicable license and notice obligations for the exact bundle, its metadata and runtime before redistribution. The license review does not change the existing status of the face-api.js weights.
+
+
 ### Consolidated Phase 10 manual acceptance
 
 Use an authorized test account and camera only after explicit consent. Verify positive real-face inference, webcam permission/start/stop and hidden-tab behavior, landmark alignment, calibration usability, drowsiness accuracy and false alarms, target-device inference cadence/performance, and audio enable/mute/volume and alarm termination. Verify study reminder timing across active, paused, resumed, cancelled, and completed sessions; camera-free reminders; duplicate/cooldown behavior; snooze, dismiss, and recovery; notification priority/read/filter usability; and optional check-in behavior. Inspect browser network activity for facial data and well-being values. Also verify live MongoDB connectivity, JWT configuration and expiry, credential rotation, live backend integration, and model-weight redistribution licensing. None of these manual checks is claimed as passed by the automated tests.

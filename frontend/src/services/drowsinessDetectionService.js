@@ -4,12 +4,24 @@ import { calculateMouthAspectRatio } from "../utils/mouthAspectRatio";
 import { addEyeInterval, calculateEyeClosurePercentage } from "../utils/eyeClosurePercentage";
 import { MONITORING_THRESHOLDS } from "../config/monitoringConfig";
 
-const validStatuses = new Set(["face-detected"]);
+export function eyeObservationRejection(result) {
+  if (!Number.isFinite(result?.timestamp)) return "invalid-observation-time";
+  if (result.status !== "face-detected") return result.quality ?? result.status ?? "unavailable";
+  if (result.faceCount !== 1) return result.faceCount > 1 ? "multiple-faces" : "no-face";
+  if (result.quality !== "usable") return result.quality ?? "unusable-face";
+  // MediaPipe has already gated detection, presence, and tracking inside its task.
+  if (result.source !== "mediapipe" && (!Number.isFinite(result.detectionConfidence)
+      || result.detectionConfidence < MONITORING_THRESHOLDS.minimumFaceConfidence)) return "low-face-confidence";
+  if (!result.landmarks) return "missing-landmarks";
+  if (result.eyePoseUsable === false) return "face-angle";
+  return null;
+}
 
-export function classifyEyeState(metrics, threshold) {
-  if (!metrics?.valid || !Number.isFinite(metrics.left) || !Number.isFinite(metrics.right) || !Number.isFinite(threshold)) return "uncertain";
-  const leftClosed = metrics.left < threshold;
-  const rightClosed = metrics.right < threshold;
+export function classifyEyeState(metrics, threshold, { left = threshold, right = threshold } = {}) {
+  if (!metrics?.valid || !Number.isFinite(metrics.left) || !Number.isFinite(metrics.right)
+    || !Number.isFinite(left) || !Number.isFinite(right)) return "uncertain";
+  const leftClosed = metrics.left < left;
+  const rightClosed = metrics.right < right;
   if (leftClosed !== rightClosed) return "uncertain";
   return leftClosed ? "closed" : "open";
 }
@@ -82,23 +94,18 @@ export class DrowsinessDetectionService {
     return this.snapshot();
   }
 
-  observe(result, { threshold = this.settings.initialEarThreshold, calibrationStatus = "threshold-based", inferenceDurationMs = null } = {}) {
+  observe(result, { threshold = this.settings.initialEarThreshold, thresholds, calibrationStatus = "threshold-based", inferenceDurationMs = null, frameAgeMs = null } = {}) {
     if (this.paused) return this.snapshot();
     const timestamp = result?.timestamp;
-    if (Number.isFinite(inferenceDurationMs) && inferenceDurationMs >= this.settings.maximumObservationGapMs) {
+    if (Math.max(frameAgeMs ?? 0, inferenceDurationMs ?? 0) >= this.settings.maximumObservationGapMs) {
       return this.#unavailable(timestamp, "unavailable", "stale-observation");
     }
-    const faceValid = Number.isFinite(timestamp)
-      && validStatuses.has(result?.status)
-      && result.faceCount === 1
-      && Number.isFinite(result.detectionConfidence)
-      && result.detectionConfidence >= MONITORING_THRESHOLDS.minimumFaceConfidence
-      && result.quality === "usable"
-      && result.landmarks;
-    if (!faceValid) return this.#unavailable(timestamp, result?.status === "multiple-faces" ? "multiple-faces" : "unavailable", result?.quality ?? result?.status);
+    const rejection = eyeObservationRejection(result);
+    if (rejection) return this.#unavailable(timestamp, "unavailable", rejection);
 
-    if (result.eyePoseUsable === false) return this.#unavailable(timestamp, "unavailable", "face-angle");
-
+    const leftThreshold = thresholds?.left ?? threshold;
+    const rightThreshold = thresholds?.right ?? threshold;
+    const sameThreshold = leftThreshold === this.output.leftThreshold && rightThreshold === this.output.rightThreshold;
     const eyes = calculateEyeMetrics(result.landmarks, { maximumAsymmetry: this.settings.maximumEyeAsymmetry });
     if (!eyes.valid) return this.#unavailable(timestamp, "unavailable", eyes.reason);
     const marResult = calculateMouthAspectRatio(result.landmarks.mouth);
@@ -106,7 +113,7 @@ export class DrowsinessDetectionService {
     const gap = previous ? timestamp - previous.timestamp : null;
     const continuous = Number.isFinite(gap) && gap > 0 && gap <= this.settings.maximumObservationGapMs;
     if (previous && (gap <= 0 || !Number.isFinite(gap))) return this.#unavailable(timestamp, "unavailable", "invalid-observation-time");
-    if (previous && (!continuous || threshold !== this.output.earThreshold)) {
+    if (previous && (!continuous || !sameThreshold)) {
       this.closureStart = null;
       this.closureSamples = [];
       this.eventForClosure = null;
@@ -121,8 +128,8 @@ export class DrowsinessDetectionService {
     const elapsedSampling = this.validTimes.length > 1 ? timestamp - this.validTimes[0] : 0;
     const frequency = elapsedSampling > 0 ? (this.validTimes.length - 1) / (elapsedSampling / 1000) : 0;
     const samplingReady = this.validTimes.length >= this.settings.minimumFrequencySamples && frequency >= this.settings.minimumObservationHz;
-    const eyeState = classifyEyeState(eyes, threshold);
-    const continuousEyeState = continuous && threshold === this.output.earThreshold && ["open", "closed"].includes(previous.eyeState) && ["open", "closed"].includes(eyeState);
+    const eyeState = classifyEyeState(eyes, threshold, thresholds);
+    const continuousEyeState = continuous && sameThreshold && ["open", "closed"].includes(previous.eyeState) && ["open", "closed"].includes(eyeState);
     if (continuousEyeState) {
       this.validEyeMonitoringDurationMs += duration;
       this.intervals = addEyeInterval(this.intervals, { start: previous.timestamp, end: timestamp, closed: previous.eyeState === "closed" && eyeState === "closed" }, {
@@ -196,7 +203,7 @@ export class DrowsinessDetectionService {
     this.lastValid = { timestamp, eyeState, ear: eyes.combined };
     this.output = {
       monitoringAvailability, eyeState: monitoringAvailability === "available" ? eyeState : "unavailable", drowsinessState: state,
-      leftEar: eyes.left, rightEar: eyes.right, combinedEar: eyes.combined, earThreshold: threshold,
+      leftEar: eyes.left, rightEar: eyes.right, combinedEar: eyes.combined, earThreshold: threshold, leftThreshold, rightThreshold,
       closureDurationMs, eyeClosurePercentage: window.percentage, eyeWindowCoveragePercent: window.coveragePercent,
       observationFrequencyHz: frequency, observationGapMs: gap, monitoringQuality,
       mar: marResult.valid ? marResult.value : null, mouthIndicator,

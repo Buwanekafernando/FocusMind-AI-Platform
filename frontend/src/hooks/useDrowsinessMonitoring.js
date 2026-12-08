@@ -54,6 +54,8 @@ export default function useDrowsinessMonitoring({ sessionId, sessionActive, came
     const previousAlarm = service.snapshot().alarm;
     const output = service.observe(result, {
       threshold: currentCalibration?.valid ? currentCalibration.threshold : DROWSINESS_CONFIG.initialEarThreshold,
+      thresholds: currentCalibration?.thresholds,
+      frameAgeMs: metadata.frameAgeMs ?? null,
       calibrationStatus: currentCalibration?.valid ? currentCalibration.mode : "threshold-based",
       inferenceDurationMs: metadata.inferenceDurationMs ?? null,
     });
@@ -74,6 +76,7 @@ export default function useDrowsinessMonitoring({ sessionId, sessionActive, came
       lastInterfaceUpdate.current = performance.now();
       setStoredState({ sessionId, value: output });
     }
+    return output;
   }, [interrupt, service, sessionId]);
 
   const finish = useCallback(({ audibleAlerts = 0 } = {}) => service.summary({ audibleAlerts, calibration: calibrationRef.current }), [service]);

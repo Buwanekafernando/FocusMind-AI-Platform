@@ -6,6 +6,7 @@ export class AudioAlertService {
     this.settings = settings;
     this.context = null;
     this.enabled = false;
+    this.enableGeneration = 0;
     this.volume = settings.alarmVolume;
     this.playing = new Map();
     this.playedEvents = new Set();
@@ -14,8 +15,11 @@ export class AudioAlertService {
   async enable() {
     if (!this.AudioContextConstructor) throw new Error("Audio alerts are not supported by this browser.");
     if (!this.context || this.context.state === "closed") this.context = new this.AudioContextConstructor();
-    await this.context.resume();
-    if (this.context.state !== "running") throw new Error("Audio output could not be started. Use the test sound after checking browser audio permission.");
+    const context = this.context;
+    const generation = ++this.enableGeneration;
+    await context.resume();
+    if (generation !== this.enableGeneration) return false;
+    if (context.state !== "running") throw new Error("Audio output could not be started. Use the test sound after checking browser audio permission.");
     this.enabled = true;
     return true;
   }
@@ -99,6 +103,7 @@ export class AudioAlertService {
   }
 
   disable() {
+    this.enableGeneration += 1;
     this.enabled = false;
     this.stop();
   }

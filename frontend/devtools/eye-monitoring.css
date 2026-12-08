@@ -1,0 +1,36 @@
+﻿:root { font: 16px/1.5 system-ui, sans-serif; color: #122d27; background: #eaf2ec; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 1280px; margin: auto; padding: clamp(1rem, 3vw, 2.75rem); }
+.back { color: #225f50; }
+h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.1; margin: .7em 0 .25em; letter-spacing: -.045em; }
+h2, h3, p { margin: 0 0 .65rem; }
+.toolbar, .guide, .panel, .results { background: #fbfffb; border: 1px solid #b9cec2; border-radius: 14px; padding: 1rem; margin-top: 1rem; }
+.actions, .panel header { display: flex; gap: .6rem 1rem; align-items: center; flex-wrap: wrap; }
+.panel header { justify-content: space-between; margin-bottom: .65rem; }
+.panel header h2, .actions p { margin: 0; }
+.toolbar .actions + .actions { margin-top: .85rem; }
+button, select { font: inherit; border: 1px solid #88a799; border-radius: 7px; color: #16352e; background: #eff7f1; padding: .38rem .65rem; }
+button:not(:disabled) { cursor: pointer; }
+button.primary { background: #185849; color: white; }
+button:disabled { opacity: .55; }
+:focus-visible { outline: 3px solid #267d65; outline-offset: 2px; }
+input { accent-color: #185849; vertical-align: middle; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+canvas { background: #142922; border-radius: 8px; display: block; width: 100%; max-height: 36vh; object-fit: contain; }
+.pill { background: #dcefe4; border-radius: 20px; padding: .25rem .65rem; font-size: .85rem; }
+.pill.closed, .alarm { background: #ffdfc8; color: #63331c; }
+.alarm { border: 2px solid #b3562f; border-radius: 8px; padding: .65rem; font-weight: 700; }
+.runtime { margin-top: .65rem; font-size: .85rem; min-height: 1.4em; }
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 1rem; }
+.metrics div { border-bottom: 1px solid #e0ece4; min-width: 0; padding-bottom: .35rem; }
+dt, .note { color: #385c51; font-size: .85rem; }
+dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.calibration { border-top: 1px solid #b9cec2; padding-top: .85rem; font-size: .9rem; }
+.results { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+caption { text-align: left; font-weight: 700; margin: .2rem 0 .5rem; }
+th, td { padding: .5rem; border-bottom: 1px solid #e0ece4; }
+.note { margin-top: 1rem; }
+@media (max-width: 760px) { .comparison { grid-template-columns: 1fr; } }
+.camera-source { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; opacity: .01; pointer-events: none; }

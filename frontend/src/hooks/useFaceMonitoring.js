@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import useCamera from "./useCamera";
+import { trackVideoFrames } from "../utils/videoFrameTracker";
 import { getFaceModelState, loadFaceModels } from "../services/faceModelService";
 import { detectFaces } from "../services/faceDetectionService";
 import { ExpressionSmoother } from "../utils/expressionSmoothing";
@@ -19,6 +20,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
   const smoother = useRef(new ExpressionSmoother());
   const generation = useRef(0);
   const timer = useRef(null);
+  const frameTracker = useRef(null);
   const lastExpressionAt = useRef(-Infinity);
   const lastInterfaceUpdateAt = useRef(-Infinity);
   const sampleTimes = useRef([]);
@@ -38,6 +40,9 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
     const request = ++generation.current;
     setMonitoring({ monitoringStatus: "waiting-camera", error: null });
     let inFlight = false;
+    frameTracker.current?.stop();
+    const frames = trackVideoFrames(videoRef.current);
+    frameTracker.current = frames;
     lastExpressionAt.current = -Infinity;
     lastInterfaceUpdateAt.current = -Infinity;
     sampleTimes.current = [];
@@ -50,15 +55,19 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
         timer.current = window.setTimeout(loop, DROWSINESS_CONFIG.minimumScheduleDelayMs);
         return;
       }
-      inFlight = true;
       const start = performance.now();
-      const timestamp = performance.timeOrigin + start;
       const models = getFaceModelState();
       if (!models.coreReady) {
-        inFlight = false;
         timer.current = window.setTimeout(loop, DROWSINESS_CONFIG.minimumScheduleDelayMs);
         return;
       }
+      const frame = frames.take(start);
+      if (!frame) {
+        timer.current = window.setTimeout(loop, DROWSINESS_CONFIG.minimumScheduleDelayMs);
+        return;
+      }
+      const timestamp = performance.timeOrigin + frame.at;
+      inFlight = true;
       const expressionDue = models.expressions === "ready" && start - lastExpressionAt.current >= DROWSINESS_CONFIG.expressionIntervalMs;
       if (expressionDue) lastExpressionAt.current = start;
       try {
@@ -70,13 +79,14 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
         const inferenceDurationMs = performance.now() - start;
         if (request !== generation.current || !stream.active || document.visibilityState === "hidden") return;
         const observedAt = performance.now();
-        sampleTimes.current.push(observedAt);
+        const frameAgeMs = observedAt - frame.at;
+        sampleTimes.current.push(frame.at);
         sampleTimes.current = sampleTimes.current.filter((sample) => observedAt - sample <= DROWSINESS_CONFIG.samplingWindowMs);
         const observationFrequencyHz = sampleTimes.current.length > 1
           ? (sampleTimes.current.length - 1) / ((sampleTimes.current.at(-1) - sampleTimes.current[0]) / 1000)
           : 0;
         const observationGapMs = sampleTimes.current.length > 1 ? sampleTimes.current.at(-1) - sampleTimes.current.at(-2) : null;
-        callbacks.current.onLandmarkObservation?.(result, { inferenceDurationMs, observationFrequencyHz, observationGapMs });
+        callbacks.current.onLandmarkObservation?.(result, { inferenceDurationMs, frameAgeMs, observationFrequencyHz, observationGapMs });
 
         if (result.status !== "face-detected") smoother.current.reset();
         let validatedExpression = null;
@@ -138,6 +148,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
   const handleUnavailable = useCallback((status, message) => {
     generation.current += 1;
     window.clearTimeout(timer.current);
+    frameTracker.current?.stop();
     smoother.current.reset();
     sampleTimes.current = [];
     callbacks.current.onLandmarkObservation?.({ status: status === "disconnected" ? "camera-disconnected" : "unavailable", faceCount: 0, timestamp: Date.now(), landmarks: null });
@@ -147,6 +158,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
   const handleStopped = useCallback(() => {
     generation.current += 1;
     window.clearTimeout(timer.current);
+    frameTracker.current?.stop();
     smoother.current.reset();
     sampleTimes.current = [];
     callbacks.current.onLandmarkObservation?.({ status: "inactive", faceCount: 0, timestamp: Date.now(), landmarks: null });

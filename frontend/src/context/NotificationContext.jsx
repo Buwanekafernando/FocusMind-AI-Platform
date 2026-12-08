@@ -38,7 +38,7 @@ export function NotificationProvider({ children }) {
   }, [manager, sync]);
   const enableAudio = useCallback(async () => {
     try {
-      await audioService.enable();
+      if (!(await audioService.enable())) return false;
       audioEnabledRef.current = true;
       setAudioEnabled(true); setAudioStatus("ready");
       return true;

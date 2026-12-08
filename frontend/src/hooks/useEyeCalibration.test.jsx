@@ -30,7 +30,7 @@ describe("personal calibration workflow", () => {
     for (let timestamp = 0; timestamp <= 5000; timestamp += 200) act(() => result.current.observe(observation(timestamp)));
     for (let timestamp = 5200; timestamp <= 7200; timestamp += 200) act(() => result.current.observe(observation(timestamp)));
     act(() => expect(result.current.collectClosed()).toBe(true));
-    for (let timestamp = 7400; timestamp <= 9000; timestamp += 200) act(() => result.current.observe(observation(timestamp, 0.08)));
+    for (let timestamp = 7400; timestamp <= 9400; timestamp += 200) act(() => result.current.observe(observation(timestamp, 0.08)));
     expect(result.current).toMatchObject({ status: "calibrated", calibration: { mode: "open-and-closed", closedBaseline: expect.any(Number) } });
 
     act(() => result.current.start());
@@ -38,6 +38,38 @@ describe("personal calibration workflow", () => {
     expect(result.current).toMatchObject({ status: "calibrated", stage: "idle" });
     act(() => result.current.reset());
     expect(result.current.status).toBe("not-calibrated");
+  });
+
+  it("reports overlapping closed-eye geometry from the Phase 6.2 report", () => {
+    const { result } = renderHook(() => useEyeCalibration({ sessionId: "overlap", sessionActive: true, cameraEnabled: true }));
+    act(() => result.current.start());
+    for (let timestamp = 0; timestamp <= 7200; timestamp += 200) act(() => result.current.observe(observation(timestamp, 0.275)));
+    act(() => result.current.collectClosed());
+    for (let timestamp = 7400; timestamp <= 9400; timestamp += 200) {
+      act(() => result.current.observe({
+        ...observation(timestamp), landmarks: { leftEye: eye(0.292), rightEye: eye(0.280, 10) },
+      }));
+    }
+    expect(result.current).toMatchObject({
+      status: "calibrated", stage: "complete", calibration: { mode: "open-relative" },
+      closedAttempt: { valid: false }, sampleCounts: { closed: 9 },
+    });
+    expect(result.current.closedAttempt.eyes.left.closedBaseline).toBeCloseTo(0.292);
+    expect(result.current.closedAttempt.eyes.right.closedBaseline).toBeCloseTo(0.280);
+    expect(result.current.message).toMatch(/closed-observations-not-separated/);
+    expect(result.current.calibration.thresholds.left).toBeCloseTo(0.198);
+  });
+
+  it("records unusable closed geometry separately from separation failure", () => {
+    const { result } = renderHook(() => useEyeCalibration({ sessionId: "geometry", sessionActive: true, cameraEnabled: true }));
+    act(() => result.current.start());
+    for (let timestamp = 0; timestamp <= 7200; timestamp += 200) act(() => result.current.observe(observation(timestamp)));
+    act(() => result.current.collectClosed());
+    for (let timestamp = 7400; timestamp <= 9400; timestamp += 200) {
+      act(() => result.current.observe({ ...observation(timestamp), landmarks: null }));
+    }
+    expect(result.current).toMatchObject({ rejected: { "missing-landmarks": 11 }, sampleCounts: { closed: 0 } });
+    expect(result.current.message).toMatch(/insufficient-closed-observations/);
   });
 
   it("rejects a baseline with too few valid observations", () => {
