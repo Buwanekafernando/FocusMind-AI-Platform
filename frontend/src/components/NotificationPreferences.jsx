@@ -18,7 +18,7 @@ export default function NotificationPreferences() {
   const { preferences, updatePreferences } = useNotifications();
   return <section className="content-card notification-preferences" aria-labelledby="notification-preferences-title">
     <h2 id="notification-preferences-title">Notification preferences</h2>
-    <p>Preferences are held in memory for this signed-in application session. They will reset when the application is reloaded.</p>
+    <p>Reminder settings are saved to your account. Browser notification permission and audio activation remain device-specific.</p>
     <div className="preference-toggle-list">{toggles.map(([key, label]) => <label key={key}><input type="checkbox" checked={preferences[key]} onChange={(event) => updatePreferences({ [key]: event.target.checked })} /> {label}</label>)}</div>
     <div className="preference-intervals">{intervalOptions.map(([key, label, options]) => <label key={key}>{label}<select value={preferences[key]} onChange={(event) => updatePreferences({ [key]: Number(event.target.value) })}>{options.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>)}</div>
     <label className="preference-range">Audible alert volume <input type="range" min="0" max="0.3" step="0.01" value={preferences.audioVolume} onChange={(event) => updatePreferences({ audioVolume: Number(event.target.value) })} /> <span>{Math.round(preferences.audioVolume * 100)}%</span></label>

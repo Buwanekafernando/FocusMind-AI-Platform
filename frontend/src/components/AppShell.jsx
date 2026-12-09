@@ -1,3 +1,4 @@
+import { useAccountStudy } from "../context/accountStudyState";
 import useMonitoring from "../hooks/useMonitoring";
 import GlobalEyeAlarm from "./GlobalEyeAlarm";
 import { useContext, useRef, useState } from "react";
@@ -28,6 +29,7 @@ export default function AppShell() {
   const { logout } = useContext(AuthContext);
   const { status, failure, cameraAuthorized, cameraSuspended, resumeCamera, stopCamera } = useMonitoring();
   const study = useStudySession();
+  const account = useAccountStudy();
   const navigate = useNavigate();
   const location = useLocation();
   const [collapsed, setCollapsed] = useState(false);
@@ -73,7 +75,11 @@ export default function AppShell() {
         {cameraAuthorized && failure?.reason !== "user-stopped" && <button type="button" className="secondary-button" onClick={stopCamera}>Stop Camera</button>}
       </div>
       <GlobalEyeAlarm />
-      <main id="workspace-content" className="page-content" tabIndex={-1}><NotificationToast /><Outlet /></main>
+      <main id="workspace-content" className="page-content" tabIndex={-1}><NotificationToast />
+        {account?.legacyLogin && <p role="status">Sign out and sign in again to enable saved study data for your account.</p>}
+        {account?.saveNotice && <p role="status">{account.saveNotice} <button className="secondary-button" onClick={() => void account.flush()}>Retry session saves</button></p>}
+        {account?.notice && <p role="status">{account.notice} {account.notice.startsWith("Preferences could") && <button className="secondary-button" onClick={() => account.updateSettings({})}>Retry preferences</button>}</p>}
+        <Outlet /></main>
     </div>
   </div>;
 }

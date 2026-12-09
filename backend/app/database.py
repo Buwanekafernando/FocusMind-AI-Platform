@@ -13,6 +13,13 @@ face_emotion_collection = None
 users_collection = None
 
 
+def ensure_study_indexes(database):
+    sessions = database["study_sessions"]
+    sessions.create_index([("owner_id", 1), ("session_id", 1)], unique=True, name="study_owner_session")
+    sessions.create_index([("owner_id", 1), ("data.started_at", -1), ("session_id", -1)], name="study_owner_started")
+    sessions.create_index([("owner_id", 1), ("data.status", 1), ("data.started_at", -1), ("session_id", -1)], name="study_owner_status_started")
+
+
 def connect_database(settings: Settings) -> None:
     global client, db, face_emotion_collection, users_collection
     if client is not None:
@@ -31,8 +38,14 @@ def connect_database(settings: Settings) -> None:
     except Exception:
         candidate.close()
         raise RuntimeError("Unable to connect to MongoDB. Check database availability and MONGODB_URL.") from None
+    database = candidate[settings.database_name]
+    try:
+        ensure_study_indexes(database)
+    except Exception:
+        candidate.close()
+        raise RuntimeError("Unable to initialize study session indexes.") from None
     client = candidate
-    db = candidate[settings.database_name]
+    db = database
     face_emotion_collection = db["face_emotions"]
     users_collection = db["users"]
 

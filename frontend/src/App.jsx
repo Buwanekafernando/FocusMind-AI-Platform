@@ -1,3 +1,6 @@
+import { useContext } from "react";
+import AuthContext from "./context/AuthContext";
+import { AccountStudyProvider } from "./context/AccountStudyProvider";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import Login from "./pages/Login";
@@ -18,6 +21,13 @@ import {
 } from "./pages/WorkspacePages";
 import "./App.css";
 
+function AuthenticatedWorkspace() {
+  const { token } = useContext(AuthContext);
+  return <AccountStudyProvider key={token}>
+    <NotificationProvider><StudySessionProvider><MonitoringProvider><AppShell /></MonitoringProvider></StudySessionProvider></NotificationProvider>
+  </AccountStudyProvider>;
+}
+
 function App() {
   return (
     <AuthProvider>
@@ -25,7 +35,7 @@ function App() {
         <div className="App">
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route element={<ProtectedRoute><NotificationProvider><StudySessionProvider><MonitoringProvider><AppShell /></MonitoringProvider></StudySessionProvider></NotificationProvider></ProtectedRoute>}>
+            <Route element={<ProtectedRoute><AuthenticatedWorkspace /></ProtectedRoute>}>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/focus" element={<FocusWorkspace />} />
               <Route path="/tasks" element={<TaskManager />} />

@@ -1,3 +1,5 @@
+import { useAccountStudy } from "../context/accountStudyState";
+import { studyFocusPreferences } from "../services/studyPersistence";
 import { Maximize2, Minimize2, Timer, Video } from "lucide-react";
 import { formatTimer } from "../utils/formatTimer";
 import { useEffect, useRef, useState } from "react";
@@ -34,7 +36,11 @@ export default function CameraEmotion() {
     drowsiness, calibration, audio, currentAlert, alarmDismissed, showLandmarkOverlay, setShowLandmarkOverlay,
     begin, pauseSession, resumeSession, end } = useMonitoring();
   const [focusMode, setFocusMode] = useState(false);
-  const [timerConfig, setTimerConfig] = useState({ ...DEFAULT_SESSION_CONFIG });
+  const account = useAccountStudy();
+  const [timerDraft, setTimerDraft] = useState(null);
+  const savedConfig = { ...DEFAULT_SESSION_CONFIG, ...account?.settings.focus };
+  const timerConfig = timerDraft ?? savedConfig;
+  const setTimerConfig = (update) => setTimerDraft((current) => update(current ?? savedConfig));
   const videoRef = useRef(null);
   useEffect(() => {
     const video = videoRef.current;
@@ -79,7 +85,7 @@ export default function CameraEmotion() {
         <label><input type="checkbox" checked={timerConfig.completionSound} onChange={(event) => setTimerConfig((value) => ({ ...value, completionSound: event.target.checked }))} /> Play timer completion sound (enable audio below first)</label>
         <label><input type="checkbox" checked={timerConfig.autoBreakStart} onChange={(event) => setTimerConfig((value) => ({ ...value, autoBreakStart: event.target.checked }))} /> Start scheduled breaks automatically</label>
         <label><input type="checkbox" checked={timerConfig.autoNextFocus} onChange={(event) => setTimerConfig((value) => ({ ...value, autoNextFocus: event.target.checked }))} /> Start next focus interval automatically after breaks</label>
-        </div></details><button className="primary-link start-session" onClick={() => begin(validateSessionConfig(timerConfig))}>Start Session</button>
+        </div></details><button className="primary-link start-session" onClick={() => { const config = validateSessionConfig(timerConfig); account?.updateSettings({ focus: studyFocusPreferences(config) }); begin(config); }}>Start Session</button>
       </div>}
       {study.snapshot.record?.unverified_elapsed_seconds > 0 && <p role="status">{displayTime(study.snapshot.record.unverified_elapsed_seconds * 1000)} unverified elapsed time. Unverified focus time does not count toward your daily goal.</p>}
       {!["READY", "COMPLETED", "CANCELLED"].includes(phase) && <div className="control-actions">
@@ -213,7 +219,7 @@ export default function CameraEmotion() {
           <div><dt>Valid eye-monitoring coverage</dt><dd>{coverage(stats.eyeMonitoringCoveragePercent)}</dd></div>
         </>}
       </dl>
-      {finishedSession && <p><Link to="/sessions">View temporary session history</Link> ? <Link to="/dashboard">Dashboard</Link></p>}
+      {finishedSession && <p><Link to="/sessions">View session history</Link> ? <Link to="/dashboard">Dashboard</Link></p>}
     </section>}
     {!active && session.status === "idle" && <p className="privacy-note">The camera is off. Start a session first; camera monitoring still requires separate consent.</p>}
     <p className="privacy-note">Camera processing stays in your browser. Expression estimates are experimental.</p>

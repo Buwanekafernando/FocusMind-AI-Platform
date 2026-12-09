@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
+from bson import ObjectId
 from fastapi import HTTPException
 from jose import jwt
 import pytest
@@ -89,6 +90,10 @@ def test_registration_and_login_normalize_email(client):
     )
     assert login.status_code == 200
     assert login.json()["token_type"] == "bearer"
+    second_login = client.post("/api/auth/login", json={"email": "student@example.com", "password": "a-long-test-password"})
+    subject = get_current_user(login.json()["access_token"])
+    assert ObjectId.is_valid(subject)
+    assert get_current_user(second_login.json()["access_token"]) == subject
 
 
 def test_duplicate_registration_is_rejected(client):
@@ -150,21 +155,14 @@ def test_token_rejects_invalid_token():
 
 
 def test_missing_token_is_rejected(client):
-    response = client.post("/api/observations/face-expression", json={"emotion": "happy"})
-    assert response.status_code == 401
+    assert client.get("/api/study/sessions").status_code == 401
 
 
-def test_facial_observation_uses_authenticated_identity(client):
+def test_retired_facial_observation_route_cannot_write(client):
     token = create_access_token({"sub": "owner@example.com"})
-    response = client.post(
-        "/api/observations/face-expression",
-        json={"emotion": "happy", "user_id": "victim@example.com"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
-    assert response.status_code == 200
-    from app.routers import face_emotion
-    records = face_emotion.get_collection("face_emotions").records
-    assert records[-1]["user_id"] == "owner@example.com"
+    for headers in ({}, {"Authorization": f"Bearer {token}"}):
+        response = client.post("/api/observations/face-expression", json={"emotion": "happy"}, headers=headers)
+        assert response.status_code == 410
 
 
 def test_retired_chat_and_chat_analytics_routes_are_not_registered(client):

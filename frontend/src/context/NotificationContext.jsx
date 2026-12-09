@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NotificationManager } from "../services/notificationManager";
 import { AudioAlertService } from "../services/audioAlertService";
+import { useAccountStudy } from "./accountStudyState";
 import NotificationContext from "./notificationStateContext";
 
 export function NotificationProvider({ children }) {
+  const account = useAccountStudy();
+  const persistSettings = account?.updateSettings;
+  const savedPreferences = account?.settings.notifications;
   const manager = useMemo(() => new NotificationManager(), []);
   const audioService = useMemo(() => new AudioAlertService(), []);
   const [state, setState] = useState(() => manager.snapshot());
@@ -104,8 +108,9 @@ export function NotificationProvider({ children }) {
   const setAudioVolume = useCallback((value) => {
     const next = Math.min(0.3, Math.max(0, Number(value)));
     audioService.setVolume(next);
+    persistSettings?.({ notifications: { audioVolume: next } });
     return call("updatePreferences", { audioVolume: next });
-  }, [audioService, call]);
+  }, [audioService, call, persistSettings]);
   const playAudio = useCallback(async (eventId, kind) => {
     try {
       const played = await audioService.play(eventId, { kind });
@@ -148,7 +153,7 @@ export function NotificationProvider({ children }) {
     resumeSession: (...args) => call("resumeSession", ...args),
     finishSession: (...args) => call("finishSession", ...args),
     updateMonitoring: (...args) => call("updateMonitoring", ...args),
-    updatePreferences: (values = {}) => { if ("audioVolume" in values) audioService.setVolume(Number(values.audioVolume)); return call("updatePreferences", values); },
+    updatePreferences: (values = {}) => { persistSettings?.({ notifications: values }); if ("audioVolume" in values) audioService.setVolume(Number(values.audioVolume)); return call("updatePreferences", values); },
     markRead: (...args) => call("markRead", ...args),
     markAllRead: (...args) => call("markAllRead", ...args),
     dismiss: (...args) => call("dismiss", ...args),
@@ -159,7 +164,7 @@ export function NotificationProvider({ children }) {
     reset: () => { void setDesktopNotifications(false); window.clearTimeout(toastTimer.current); toastPriority.current = null; setToast(null); audioEnabledRef.current = false; audioService.disable(); setAudioEnabled(false); setAudioStatus("Enable audio to hear alarms"); setAudioPlayedCount(0); return call("reset"); },
     clearToast: () => { toastPriority.current = null; setToast(null); },
     enableAudio, disableAudio, playDrowsinessAudio, playTimerAudio, playTestSound, setAudioVolume, stopDrowsinessAudio, setDesktopNotifications,
-  }), [audioService, call, manager, disableAudio, enableAudio, playDrowsinessAudio, playTestSound, playTimerAudio, setAudioVolume, stopDrowsinessAudio, setDesktopNotifications]);
+  }), [audioService, call, manager, disableAudio, enableAudio, playDrowsinessAudio, playTestSound, playTimerAudio, setAudioVolume, stopDrowsinessAudio, setDesktopNotifications, persistSettings]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -170,6 +175,17 @@ export function NotificationProvider({ children }) {
     return () => { window.clearInterval(timer); window.clearTimeout(toastTimer.current); };
   }, [manager, sync]);
   useEffect(() => () => { audioEnabledRef.current = false; previewVersion.current += 1; desktopOptIn.current = false; desktopEyeWarning.current?.close(); void audioService.close().catch(() => {}); }, [audioService]);
+
+  useEffect(() => {
+    if (!savedPreferences) return undefined;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || Object.entries(savedPreferences).every(([key, value]) => manager.preferences[key] === value)) return;
+      if ("audioVolume" in savedPreferences) audioService.setVolume(savedPreferences.audioVolume);
+      call("updatePreferences", savedPreferences);
+    });
+    return () => { active = false; };
+  }, [savedPreferences, call, audioService, manager]);
 
   const value = useMemo(() => ({ ...state, toast, audioEnabled, audioStatus, audioPlayedCount, desktopEnabled, desktopStatus, ...actions }), [state, toast, audioEnabled, audioStatus, audioPlayedCount, desktopEnabled, desktopStatus, actions]);
   return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;

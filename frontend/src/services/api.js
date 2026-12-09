@@ -10,7 +10,8 @@ const api = axios.create({
 api.interceptors.response.use(
     (response) => response,
     (error) => {
-        if (error.response?.status === 401 && localStorage.getItem("token")) {
+        if (error.response?.status === 401 && localStorage.getItem("token")
+            && (!error.config?.accountToken || localStorage.getItem("token") === error.config.accountToken)) {
             localStorage.removeItem("token");
             window.dispatchEvent(new Event("auth:expired"));
         }
@@ -20,6 +21,7 @@ api.interceptors.response.use(
 
 api.interceptors.request.use((config) => {
     const token = localStorage.getItem("token");
+    if (config.accountToken && config.accountToken !== token) throw new axios.CanceledError("Account changed");
     if (token) {
         config.headers.Authorization = `Bearer ${token}`;
     }

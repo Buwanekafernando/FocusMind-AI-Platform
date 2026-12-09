@@ -1,0 +1,26 @@
+const sessionFields = [
+  "session_title", "session_mode", "status", "created_at", "started_at", "ended_at",
+  "active_focus_seconds", "break_seconds", "paused_seconds", "unverified_focus_seconds",
+  "unverified_elapsed_seconds", "elapsed_session_seconds", "planned_focus_seconds",
+  "completed_focus_cycles", "task_id", "subject_id", "subject_label", "study_plan_occurrence_id",
+];
+const intervalFields = ["interval_id", "started_at", "ended_at", "active_seconds", "status"];
+const pick = (record, fields) => Object.fromEntries(fields.filter((field) => field in record).map((field) => [field, record[field]]));
+
+export function studySessionPayload(record) {
+  const data = pick(record, sessionFields);
+  data.created_at = Math.round(data.created_at);
+  data.started_at = Math.max(data.created_at, Math.round(data.started_at));
+  data.ended_at = Math.max(data.started_at, Math.round(data.ended_at));
+  data.focus_intervals = record.focus_intervals.map((item) => ({
+    ...pick(item, intervalFields), started_at: Math.round(item.started_at), ended_at: Math.round(Math.max(item.started_at, item.ended_at)),
+  }));
+  data.daily_active_seconds = Object.fromEntries(Object.entries(record.daily_active_seconds)
+    .filter(([day, seconds]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(seconds) && seconds >= 0));
+  return data;
+}
+
+export function studyFocusPreferences(config) {
+  return pick(config, ["mode", "focusSeconds", "shortBreakSeconds", "longBreakSeconds",
+    "focusCycles", "longBreakEvery", "completionSound", "autoBreakStart", "autoNextFocus"]);
+}

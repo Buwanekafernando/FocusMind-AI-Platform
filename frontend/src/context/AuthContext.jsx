@@ -2,19 +2,20 @@ import { createContext, useState, useEffect } from "react";
 import { jwtDecode } from "jwt-decode";
 import api from "../services/api";
 
-const AuthContext = createContext();
+const AuthContext = createContext(null);
+
+function readSession(token) {
+    const decoded = jwtDecode(token);
+    if (!decoded.sub || !Number.isFinite(decoded.exp) || decoded.exp * 1000 <= Date.now()) throw new Error("Expired session");
+    return { user: decoded.email ?? decoded.sub, accountId: decoded.email && /^[a-f0-9]{24}$/.test(decoded.sub) ? decoded.sub : null, token };
+}
 
 export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(() => {
+    const [session, setSession] = useState(() => {
         const token = localStorage.getItem("token");
         if (!token) return null;
         try {
-            const decoded = jwtDecode(token);
-            if (!decoded.sub || decoded.exp * 1000 < Date.now()) {
-                localStorage.removeItem("token");
-                return null;
-            }
-            return decoded.sub;
+            return readSession(token);
         } catch {
             localStorage.removeItem("token");
             return null;
@@ -23,7 +24,7 @@ export const AuthProvider = ({ children }) => {
     const [loading] = useState(false);
 
     useEffect(() => {
-        const handleExpired = () => setUser(null);
+        const handleExpired = () => setSession(null);
         window.addEventListener("auth:expired", handleExpired);
         return () => window.removeEventListener("auth:expired", handleExpired);
     }, []);
@@ -36,10 +37,9 @@ export const AuthProvider = ({ children }) => {
             });
 
             const { access_token } = response.data;
+            const next = readSession(access_token);
             localStorage.setItem("token", access_token);
-
-            const decoded = jwtDecode(access_token);
-            setUser(decoded.sub);
+            setSession(next);
 
             return { success: true };
         } catch (error) {
@@ -68,11 +68,11 @@ export const AuthProvider = ({ children }) => {
     const logout = () => {
         window.dispatchEvent(new Event("auth:logout"));
         localStorage.removeItem("token");
-        setUser(null);
+        setSession(null);
     };
 
     return (
-        <AuthContext.Provider value={{ user, login, register, logout, loading }}>
+        <AuthContext.Provider value={{ user: session?.user ?? null, accountId: session?.accountId, token: session?.token, login, register, logout, loading }}>
             {children}
         </AuthContext.Provider>
     );

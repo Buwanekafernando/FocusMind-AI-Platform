@@ -4,7 +4,7 @@ import logging
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import auth
-from app.routers import face_emotion
+from app.routers import face_emotion, study
 from app.config import get_settings
 from app.database import connect_database, close_database, database_is_connected
 
@@ -41,6 +41,7 @@ app.add_middleware(
 
 app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(face_emotion.router)
+app.include_router(study.router)
 
 @app.get("/")
 def root():

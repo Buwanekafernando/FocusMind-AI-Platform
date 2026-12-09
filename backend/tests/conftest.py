@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 
 from app import database
 from app import main
-from app.routers import auth, face_emotion
+from app.routers import auth
+from bson import ObjectId
 from app.main import app
 
 
@@ -28,18 +29,10 @@ def client(monkeypatch):
             return self.records.get(query["email"])
 
         def insert_one(self, record):
+            record.setdefault("_id", ObjectId())
             self.records[record["email"]] = record
 
     fake_users = FakeUsers()
     monkeypatch.setattr(auth, "get_collection", lambda name: fake_users if name == "users" else None)
-    class FakeObservations:
-        records = []
-
-        def insert_one(self, record):
-            self.records.append(record)
-
-    observations = FakeObservations()
-    observations.records = []
-    monkeypatch.setattr(face_emotion, "get_collection", lambda name: observations)
     with TestClient(app) as test_client:
         yield test_client

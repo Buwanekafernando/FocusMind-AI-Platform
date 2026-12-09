@@ -35,7 +35,7 @@ Proposed future entities and relationships: a user owns settings, subjects, task
 backend/app/config.py          Validated environment settings
 backend/app/database.py        MongoDB client lifecycle and shared collections
 backend/app/routers/auth.py    Registration and login
-backend/app/routers/face_emotion.py  Protected facial observation endpoint
+backend/app/routers/face_emotion.py  Retired facial observation write endpoint
 frontend/src/config/           Central product identity and route labels
 frontend/src/data/             Local predefined support content
 frontend/src/pages/            Application page foundations
@@ -310,3 +310,34 @@ The technical diagnostics report validated and interrupted duration in memory wh
 - During a recovered focus interval, switch tabs and check the five-second alarm, then reopen your eyes. Confirm one warning and alarm per validated closure. While focused, select **Stop Camera**, then pause and resume the timer. The camera should stay off. Uncheck camera consent to revoke both choices for the session. Disconnect the device or deny permission and verify that a later focus interval does not silently retry.
 - Compare **Session active focus** with **Current focus interval** after a break. Session time, valid camera observation time, valid eye-monitoring time, face-present time and expression counts carry forward. Pause and break time are separate. Ending the session freezes the same totals available in temporary Session History.
 - Coverage percentages use verified timer time during which camera monitoring was expected. A fresh no-face or multiple-face observation can contribute to camera observation coverage. Valid eye coverage requires consecutive accepted eye observations. The difference between eligible time and valid camera observation time is shown as monitoring interruptions. Unverified timer focus and camera-free focus are separate values.
+
+
+## Phase 7 ? Saved study activity
+
+Start MongoDB and configure the existing backend settings as documented above. Use the existing database that contains your `users` collection. Run the existing email-index preflight and apply script as appropriate for that database. Phase 7 uses each existing user's MongoDB ObjectId. It does not modify existing user documents. Sign out and sign in once after upgrading to replace email-subject tokens with account-ID tokens.
+
+The backend creates the Phase 7 session indexes at startup. Its MongoDB role needs permission to create these indexes in addition to normal application reads and writes. Session IDs are unique per owner. Deleting a session removes its activity payload while retaining its owner/session key so a delayed retry cannot recreate it.
+
+| Collection | Purpose and indexes |
+| --- | --- |
+| `users` | Stable account identity via `_id`. Keep the existing unique email index from the account migration script. |
+| `study_sessions` | Timer history. Unique `(owner_id, session_id)`, plus indexes for owner/date and owner/status/date ordering. |
+| `study_settings` | Daily and weekly goals, saved focus defaults, theme, reminder and audio preferences. One document per account via `_id`. |
+| `study_history_consents` | Separate opt-ins with version and update timestamp for derived monitoring and voluntary check-in history. One document per account via `_id`. |
+| `face_emotions` | Legacy data only. The write route returns HTTP 410. The monitoring history deletion control removes records belonging to the signed-in account. |
+
+`PUT /api/study/sessions/{session_id}` saves an immutable finished session. Replaying the same payload is safe. `GET /api/study/sessions` supports subject, status, date bounds and pagination. `DELETE /api/study/sessions/{session_id}` removes the saved activity. `GET /api/study/summary?today=YYYY-MM-DD` calculates saved Dashboard totals and separate daily and Monday-based weekly verified focus totals. `GET/PATCH /api/study/settings` reads or updates preferences. `GET /api/study/history-consents`, `PUT /api/study/history-consents/{category}`, and `DELETE /api/study/sensitive-history/{category}` manage separate permissions and category deletion. See backend `/docs` for the contract.
+
+The browser retries finished session saves on reconnect, on sign-in to the same account, or through **Retry session saves**. The account-scoped retry copy contains only allowlisted timer records and is removed after acknowledgement. Unsaved preference edits are held in the open tab until retry. Session History and Dashboard report saved activity, with ongoing verified focus also contributing to the goal progress while a session runs. A page reload does not resume an unfinished timer.
+
+Camera measurements, expressions, closure events, and check-in answers remain in memory. The Settings opt-ins and deletion controls establish separate choices for future history. There is no derived-data or well-being history writer in this release.
+
+### Manual acceptance
+
+1. Start the backend and frontend. Sign in with a test account and end a camera-free stopwatch session. End a countdown early and cancel another. Confirm the expected statuses and durations in Session History.
+2. Refresh, sign out, and sign in again. Use subject, date and status filters and paginate when enough sessions exist. Confirm Dashboard totals and saved daily and weekly goals. Change theme, reminder preferences or a focus preset, then reload and verify the saved setting.
+3. Disconnect the frontend from the backend before finishing a session. Confirm the retry notice, restore connectivity, then retry and verify a single row. Delete that session and confirm the history and Dashboard update.
+4. Sign in to a second account and verify data isolation. On the first account, verify that the two history permissions are independent and deletion revokes only the corresponding permission. Inspect the session save request and confirm it contains timer data only.
+5. With webcam consent, run multiple focus intervals with a pause and a break. Verify camera-free and unverified time are separate, valid eye time is at most face-present time, and camera observation time is at most monitoring-eligible focus. Check the cumulative totals before reload. Webcam statistics are not saved with timer history.
+
+To include the real-MongoDB regression, run `$env:FOCUSMIND_TEST_REAL_MONGO = "1"` and `python -m pytest -q` from `backend`. The test only uses a generated, disposable database on localhost.

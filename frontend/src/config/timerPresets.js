@@ -6,7 +6,7 @@ export const TIMER_PRESETS = Object.freeze({
 });
 
 export const DEFAULT_SESSION_CONFIG = Object.freeze({
-  mode: "pomodoro", title: "Study session", subjectLabel: "", taskId: null,
+  mode: "pomodoro", title: "Study session", subjectLabel: "", taskId: null, subjectId: null, studyPlanOccurrenceId: null,
   focusSeconds: TIMER_PRESETS.pomodoro.focusSeconds,
   shortBreakSeconds: TIMER_PRESETS.pomodoro.shortBreakSeconds,
   longBreakSeconds: TIMER_PRESETS.pomodoro.longBreakSeconds,
@@ -30,7 +30,7 @@ export function validateSessionConfig(input = {}, base = DEFAULT_SESSION_CONFIG)
   }
   if ("title" in input && typeof input.title === "string") result.title = input.title.trim().slice(0, 80) || "Study session";
   if ("subjectLabel" in input && typeof input.subjectLabel === "string") result.subjectLabel = input.subjectLabel.trim().slice(0, 80);
-  if ("taskId" in input && (typeof input.taskId === "string" || input.taskId === null)) result.taskId = input.taskId?.slice(0, 100) ?? null;
+  for (const key of ["taskId", "subjectId", "studyPlanOccurrenceId"]) if (key in input) result[key] = typeof input[key] === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(input[key]) ? input[key] : null;
   for (const key of ["cameraPreference", "completionSound", "autoBreakStart", "autoNextFocus"]) if (key in input && typeof input[key] === "boolean") result[key] = input[key];
   return result;
 }
