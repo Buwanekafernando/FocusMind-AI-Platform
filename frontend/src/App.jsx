@@ -2,6 +2,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-d
 import { AuthProvider } from "./context/AuthContext";
 import Login from "./pages/Login";
 import ProtectedRoute from "./components/ProtectedRoute";
+import { MonitoringProvider } from "./context/MonitoringProvider";
 import AppShell from "./components/AppShell";
 import { NotificationProvider } from "./context/NotificationContext";
 import { StudySessionProvider } from "./context/StudySessionContext";
@@ -24,7 +25,7 @@ function App() {
         <div className="App">
           <Routes>
             <Route path="/login" element={<Login />} />
-            <Route element={<ProtectedRoute><NotificationProvider><StudySessionProvider><AppShell /></StudySessionProvider></NotificationProvider></ProtectedRoute>}>
+            <Route element={<ProtectedRoute><NotificationProvider><StudySessionProvider><MonitoringProvider><AppShell /></MonitoringProvider></StudySessionProvider></NotificationProvider></ProtectedRoute>}>
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/focus" element={<FocusWorkspace />} />
               <Route path="/tasks" element={<TaskManager />} />

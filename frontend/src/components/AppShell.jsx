@@ -1,4 +1,6 @@
-﻿import { useContext, useRef, useState } from "react";
+import useMonitoring from "../hooks/useMonitoring";
+import GlobalEyeAlarm from "./GlobalEyeAlarm";
+import { useContext, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { ArrowUpRight, CalendarDays, ChartNoAxesColumnIncreasing, ChevronDown, CircleUserRound, HeartHandshake, History, LayoutDashboard, ListTodo, LogOut, Menu, PanelLeft, Settings, Timer, X } from "lucide-react";
 import AuthContext from "../context/AuthContext";
@@ -24,6 +26,7 @@ function Navigation({ onNavigate }) {
 
 export default function AppShell() {
   const { logout } = useContext(AuthContext);
+  const { status, cameraAuthorized, cameraSuspended, resumeCamera, stopCamera } = useMonitoring();
   const study = useStudySession();
   const navigate = useNavigate();
   const location = useLocation();
@@ -64,6 +67,12 @@ export default function AppShell() {
           </details>
         </div>
       </header>
+      <div className="global-monitoring" aria-label="Camera controls">
+        <span role="status">{status}</span>
+        {cameraSuspended && <button type="button" className="secondary-button" onClick={resumeCamera}>Resume Camera</button>}
+        {cameraAuthorized && <button type="button" className="secondary-button" onClick={stopCamera}>Stop Camera</button>}
+      </div>
+      <GlobalEyeAlarm />
       <main id="workspace-content" className="page-content" tabIndex={-1}><NotificationToast /><Outlet /></main>
     </div>
   </div>;

@@ -31,4 +31,15 @@ describe("video frame freshness", () => {
     video.currentTime = 0.1;
     expect(frames.take(5200)).toBeNull();
   });
+
+  it("requires evidence of decoding when production disables clock-only fallback", () => {
+    const video = { readyState: 2, currentTime: 0.2 };
+    const frames = trackVideoFrames(video, { allowClockFallback: false });
+    expect(frames.take(200)).toBeNull();
+    video.getVideoPlaybackQuality = () => ({ totalVideoFrames: 10 });
+    expect(frames.take(300)).toMatchObject({ source: "decoded frame count" });
+    video.currentTime = 0.5;
+    expect(frames.take(500)).toBeNull();
+    expect(frames.take(500, { requirePresentedFrame: true })).toBeNull();
+  });
 });

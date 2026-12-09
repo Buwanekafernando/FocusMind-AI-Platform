@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MONITORING_THRESHOLDS } from "../config/monitoringConfig";
 
-export default function useCamera({ enabled, videoRef, onStream, onUnavailable, onStopped, restartKey = 0 } = {}) {
+export default function useCamera({ enabled, videoRef, onStream, onUnavailable, onStopped, restartKey = 0, allowHidden = false } = {}) {
   const generationRef = useRef(0);
   const streamRef = useRef(null);
   const [status, setStatus] = useState("inactive");
+  const hiddenAllowed = useRef(allowHidden);
+  useEffect(() => { hiddenAllowed.current = allowHidden; }, [allowHidden]);
   const onStoppedRef = useRef(onStopped);
   useEffect(() => { onStoppedRef.current = onStopped; }, [onStopped]);
 
@@ -25,7 +27,7 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
     let stream = null;
     const videoElement = videoRef.current;
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") stop();
+      if (document.visibilityState === "hidden" && !hiddenAllowed.current) stop();
     };
     const onTrackEnded = () => {
       if (disposed || generation !== generationRef.current) return;
@@ -43,7 +45,7 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
       setStatus("requesting");
       try {
         stream = await navigator.mediaDevices.getUserMedia(MONITORING_THRESHOLDS.cameraConstraints);
-        if (disposed || generation !== generationRef.current || document.visibilityState === "hidden") {
+        if (disposed || generation !== generationRef.current || (document.visibilityState === "hidden" && !hiddenAllowed.current)) {
           stream.getTracks().forEach((track) => track.stop()); return;
         }
         streamRef.current = stream;
@@ -60,8 +62,9 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
         const message = error?.name === "NotAllowedError" ? "Camera permission was denied. You can continue without monitoring."
           : error?.name === "NotFoundError" ? "No camera was found. You can continue without monitoring."
             : "Camera unavailable. You can continue studying without monitoring.";
-        setStatus("unavailable");
-        onUnavailable?.("unavailable", message);
+        const status = error?.name === "NotAllowedError" ? "permission-denied" : "unavailable";
+        setStatus(status);
+        onUnavailable?.(status, message);
       }
     };
     document.addEventListener("visibilitychange", onVisibility);

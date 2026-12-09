@@ -13,12 +13,60 @@ export function NotificationProvider({ children }) {
   const [audioPlayedCount, setAudioPlayedCount] = useState(0);
   const audioEnabledRef = useRef(false);
   const previewVersion = useRef(0);
+  const [desktopEnabled, setDesktopEnabled] = useState(false);
+  const [desktopStatus, setDesktopStatus] = useState("Off");
+  const desktopOptIn = useRef(false);
+  const desktopEyeWarning = useRef(null);
+  const setDesktopNotifications = useCallback(async (enabled) => {
+    desktopOptIn.current = enabled;
+    if (!enabled) {
+      desktopEyeWarning.current?.close();
+      desktopEyeWarning.current = null;
+      setDesktopEnabled(false);
+      setDesktopStatus("Off");
+      return;
+    }
+    try {
+      const permission = await window.Notification.requestPermission();
+      if (!desktopOptIn.current) return;
+      if (permission === "granted") {
+        setDesktopEnabled(true);
+        setDesktopStatus("Enabled");
+      } else {
+        desktopOptIn.current = false;
+        setDesktopStatus(permission === "denied" ? "Permission denied" : "Permission not granted");
+      }
+    } catch {
+      desktopOptIn.current = false;
+      setDesktopStatus("Browser notifications unavailable");
+    }
+  }, []);
   const toastTimer = useRef(null);
   const toastPriority = useRef(null);
   const sync = useCallback((next, showToast = false) => {
     setState(next);
     if (showToast) {
       const item = next.notifications[0];
+      if (item && desktopOptIn.current && window.Notification?.permission === "granted"
+          && (document.visibilityState === "hidden" || !document.hasFocus())
+          && ["drowsiness", "study-break", "hydration", "eye-relaxation", "stretching"].includes(item.category)) {
+        try {
+          const eyeWarning = item.category === "drowsiness";
+          const notification = new window.Notification("FocusMind", {
+            body: eyeWarning ? "Take a short break" : "A study break or wellness reminder is available.",
+            tag: item.id,
+            silent: true,
+          });
+          if (eyeWarning) {
+            desktopEyeWarning.current?.close();
+            desktopEyeWarning.current = notification;
+          }
+        } catch {
+          desktopOptIn.current = false;
+          setDesktopEnabled(false);
+          setDesktopStatus("Browser notifications unavailable on this device");
+        }
+      }
       const currentPriority = { high: 3, medium: 2, low: 1 }[toastPriority.current] ?? 0;
       const nextPriority = { high: 3, medium: 2, low: 1 }[item?.priority] ?? 0;
       if (item && nextPriority >= currentPriority) {
@@ -89,6 +137,8 @@ export function NotificationProvider({ children }) {
   const stopDrowsinessAudio = useCallback((options) => {
     if (options?.includeTest) previewVersion.current += 1;
     audioService.stopDrowsiness(options);
+    desktopEyeWarning.current?.close();
+    desktopEyeWarning.current = null;
   }, [audioService]);
   const actions = useMemo(() => ({
     ingest: (event) => call("ingest", event),
@@ -106,10 +156,10 @@ export function NotificationProvider({ children }) {
     reportFeedback: (...args) => call("reportFeedback", ...args),
     reportAudio: (...args) => call("reportAudio", ...args),
     clearHistory: (...args) => call("clearHistory", ...args),
-    reset: () => { window.clearTimeout(toastTimer.current); toastPriority.current = null; setToast(null); audioEnabledRef.current = false; audioService.disable(); setAudioEnabled(false); setAudioStatus("Enable audio to hear alarms"); setAudioPlayedCount(0); return call("reset"); },
+    reset: () => { void setDesktopNotifications(false); window.clearTimeout(toastTimer.current); toastPriority.current = null; setToast(null); audioEnabledRef.current = false; audioService.disable(); setAudioEnabled(false); setAudioStatus("Enable audio to hear alarms"); setAudioPlayedCount(0); return call("reset"); },
     clearToast: () => { toastPriority.current = null; setToast(null); },
-    enableAudio, disableAudio, playDrowsinessAudio, playTimerAudio, playTestSound, setAudioVolume, stopDrowsinessAudio,
-  }), [audioService, call, manager, disableAudio, enableAudio, playDrowsinessAudio, playTestSound, playTimerAudio, setAudioVolume, stopDrowsinessAudio]);
+    enableAudio, disableAudio, playDrowsinessAudio, playTimerAudio, playTestSound, setAudioVolume, stopDrowsinessAudio, setDesktopNotifications,
+  }), [audioService, call, manager, disableAudio, enableAudio, playDrowsinessAudio, playTestSound, playTimerAudio, setAudioVolume, stopDrowsinessAudio, setDesktopNotifications]);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -119,8 +169,8 @@ export function NotificationProvider({ children }) {
     }, 1000);
     return () => { window.clearInterval(timer); window.clearTimeout(toastTimer.current); };
   }, [manager, sync]);
-  useEffect(() => () => { audioEnabledRef.current = false; previewVersion.current += 1; void audioService.close().catch(() => {}); }, [audioService]);
+  useEffect(() => () => { audioEnabledRef.current = false; previewVersion.current += 1; desktopOptIn.current = false; desktopEyeWarning.current?.close(); void audioService.close().catch(() => {}); }, [audioService]);
 
-  const value = useMemo(() => ({ ...state, toast, audioEnabled, audioStatus, audioPlayedCount, ...actions }), [state, toast, audioEnabled, audioStatus, audioPlayedCount, actions]);
+  const value = useMemo(() => ({ ...state, toast, audioEnabled, audioStatus, audioPlayedCount, desktopEnabled, desktopStatus, ...actions }), [state, toast, audioEnabled, audioStatus, audioPlayedCount, desktopEnabled, desktopStatus, actions]);
   return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;
 }

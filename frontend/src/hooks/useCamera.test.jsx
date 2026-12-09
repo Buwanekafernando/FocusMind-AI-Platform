@@ -25,7 +25,8 @@ describe('useCamera lifecycle', () => {
   it('reports permission failure without a stream', async () => {
     const onUnavailable = vi.fn();
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn().mockRejectedValue(Object.assign(new Error(), { name: 'NotAllowedError' })) } });
-    renderHook(() => useCamera({ enabled: true, videoRef: { current: document.createElement('video') }, onUnavailable }));
-    await waitFor(() => expect(onUnavailable).toHaveBeenCalledWith('unavailable', expect.stringMatching(/permission was denied/i)));
+    const videoRef = { current: document.createElement('video') };
+    renderHook(() => useCamera({ enabled: true, videoRef, onUnavailable }));
+    await waitFor(() => expect(onUnavailable).toHaveBeenCalledWith('permission-denied', expect.stringMatching(/permission was denied/i)));
   });
 });

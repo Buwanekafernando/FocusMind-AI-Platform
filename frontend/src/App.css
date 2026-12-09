@@ -325,3 +325,23 @@ body:has(.focus-workspace.focus-mode) .app-sidebar, body:has(.focus-workspace.fo
   .focus-workspace:has(.monitoring-panel) { grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); align-items: start; }
   .focus-workspace:has(.monitoring-panel) > :not(.monitoring-panel):not(.drowsiness-panel) { grid-column: 1 / -1; }
 }
+
+
+.monitoring-source {
+  position: fixed;
+  inset: auto auto 0 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.global-monitoring {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: .5rem;
+  padding: .35rem 1rem;
+  font-size: .85rem;
+}
+.global-monitoring button { min-height: 2rem; padding: .25rem .6rem; }
