@@ -2,6 +2,7 @@ from datetime import date, timedelta, datetime, timezone
 from contextlib import contextmanager
 import re
 
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -27,25 +28,59 @@ def session_filter(owner, session_id=None):
     return query
 
 
+def verified_session_links(account, data):
+    owner = {"owner_id": account["_id"], "deleted_at": None}
+
+    def lookup(collection, identifier):
+        if not identifier or not ObjectId.is_valid(identifier):
+            return None
+        return get_collection(collection).find_one({**owner, "_id": ObjectId(identifier)})
+
+    task = lookup("tasks", data.task_id)
+    subject = lookup("subjects", data.subject_id)
+    expected_subject = lookup("subjects", task.get("subject_id")) if task else None
+    expected_id = str(expected_subject["_id"]) if expected_subject else None
+    if ((data.task_id and not task) or (data.subject_id and not subject)
+            or (task and expected_id != data.subject_id)):
+        raise HTTPException(409, {"code": "study_link_unavailable", "message": "The linked task or subject is unavailable."})
+    category = lookup("categories", task.get("category_id")) if task else None
+    return {
+        "task_id": data.task_id, "task_title": task["title"] if task else None,
+        "subject_id": data.subject_id, "subject_name": subject["name"] if subject else None,
+        "category_id": str(category["_id"]) if category else None, "category_name": category["name"] if category else None,
+    }
+
+
+def session_response(record):
+    data = record["data"]
+    links = record.get("verified_links", {})
+    return {"session_id": record["session_id"], **data,
+            "subject_label": links.get("subject_name") or data.get("subject_label"),
+            "task_title": links.get("task_title"), "category_label": links.get("category_name")}
+
+
 @router.put("/sessions/{session_id}")
 def save_session(session_id: Identifier, data: SessionData, account=Depends(get_account)):
     sessions = get_collection("study_sessions")
     key = session_filter(account, session_id)
     value = data.model_dump()
     with database_operation():
-        try:
-            record = sessions.find_one_and_update(
-                key, {"$setOnInsert": {"data": value}}, upsert=True, return_document=True
-            )
-        except DuplicateKeyError:
-            record = sessions.find_one(key)
-            if record is None:
-                raise HTTPException(503, "Retry this session save") from None
+        record = sessions.find_one(key)
+        if record is None:
+            links = verified_session_links(account, data)
+            try:
+                record = sessions.find_one_and_update(
+                    key, {"$setOnInsert": {"data": value, "verified_links": links}}, upsert=True, return_document=True
+                )
+            except DuplicateKeyError:
+                record = sessions.find_one(key)
+                if record is None:
+                    raise HTTPException(503, "Retry this session save") from None
         if "data" not in record:
             raise HTTPException(410, "This session was deleted")
         if record["data"] != value:
             raise HTTPException(409, "This session identifier already has a different saved record")
-    return {"session_id": session_id, **value}
+    return session_response(record)
 
 
 @router.get("/sessions")
@@ -54,15 +89,21 @@ def list_sessions(
     status: SessionStatus | None = None, subject: str | None = Query(None, max_length=80),
     from_ms: int | None = Query(None, ge=0, le=253402300799999),
     before_ms: int | None = Query(None, ge=0, le=253402300799999),
-    account=Depends(get_account),
+    task_id: Identifier | None = None, account=Depends(get_account),
 ):
     if from_ms is not None and before_ms is not None and from_ms >= before_ms:
         raise HTTPException(422, "Invalid session date range")
     where = {**session_filter(account), "data": {"$exists": True}}
+    if task_id:
+        where["verified_links.task_id"] = task_id
     if status:
         where["data.status"] = status
     if subject:
-        where["data.subject_label"] = {"$regex": re.escape(subject), "$options": "i"}
+        term = {"$regex": re.escape(subject), "$options": "i"}
+        where["$or"] = [
+            {"verified_links.subject_name": term},
+            {"verified_links.subject_name": None, "data.subject_label": term},
+        ]
     dates = {}
     if from_ms is not None:
         dates["$gte"] = from_ms
@@ -71,9 +112,9 @@ def list_sessions(
     if dates:
         where["data.started_at"] = dates
     with database_operation():
-        cursor = get_collection("study_sessions").find(where, {"session_id": 1, "data": 1, "_id": 0})
+        cursor = get_collection("study_sessions").find(where, {"session_id": 1, "data": 1, "verified_links": 1, "_id": 0})
         records = list(cursor.sort([("data.started_at", -1), ("session_id", -1)]).skip((page - 1) * limit).limit(limit + 1))
-    return {"items": [{"session_id": item["session_id"], **item["data"]} for item in records[:limit]],
+    return {"items": [session_response(item) for item in records[:limit]],
             "page": page, "has_more": len(records) > limit}
 
 
@@ -82,7 +123,7 @@ def delete_session(session_id: Identifier, account=Depends(get_account)):
     with database_operation():
         get_collection("study_sessions").update_one(
             session_filter(account, session_id),
-            {"$unset": {"data": ""}},
+            {"$unset": {"data": "", "verified_links": ""}},
         )
     return Response(status_code=204)
 

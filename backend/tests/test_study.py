@@ -22,6 +22,10 @@ def get_value(record, dotted):
 
 def matches(record, query):
     for field, expected in query.items():
+        if field == "$or":
+            if not any(matches(record, clause) for clause in expected):
+                return False
+            continue
         actual = get_value(record, field)
         if isinstance(expected, dict):
             if "$exists" in expected and (actual is not None) != expected["$exists"]:
@@ -120,7 +124,7 @@ def payload(**changes):
         "created_at": 1000, "started_at": 1000, "ended_at": 3000, "active_focus_seconds": 2,
         "break_seconds": 0, "paused_seconds": 0, "unverified_focus_seconds": 0,
         "unverified_elapsed_seconds": 0, "elapsed_session_seconds": 2, "completed_focus_cycles": 0,
-        "subject_label": "Math [study]", "task_id": "task-1", "study_plan_occurrence_id": "plan-1",
+        "subject_label": "Math [study]", "study_plan_occurrence_id": "plan-1",
         "focus_intervals": [{"interval_id": "focus-1", "started_at": 1000, "ended_at": 3000,
                              "active_seconds": 2, "status": "stopped"}],
         "daily_active_seconds": {"2026-01-01": 2}, **changes,

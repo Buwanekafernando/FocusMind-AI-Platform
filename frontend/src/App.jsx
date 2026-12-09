@@ -1,3 +1,4 @@
+import TaskManager from "./pages/TaskManager";
 import { useContext } from "react";
 import AuthContext from "./context/AuthContext";
 import { AccountStudyProvider } from "./context/AccountStudyProvider";
@@ -13,7 +14,6 @@ import WellbeingCenter from "./pages/WellbeingCenter";
 import {
   Dashboard,
   FocusWorkspace,
-  TaskManager,
   StudyPlanner,
   StudyAnalytics,
   SessionHistory,

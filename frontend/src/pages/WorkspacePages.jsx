@@ -1,4 +1,5 @@
-import { ArrowRight, CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Goal, ListTodo, Timer, Trophy } from "lucide-react";
+import { DashboardTasks } from "./TaskManager";
+import { ArrowRight, CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Goal, Timer, Trophy } from "lucide-react";
 import { createElement, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import CameraEmotion from "../components/CameraEmotion";
@@ -53,20 +54,13 @@ export const Dashboard = () => {
           <section className="content-card recent-activity"><div className="section-heading"><h2>Recent activity</h2><Link className="text-link" to="/sessions">View history <ArrowRight size={15} /></Link></div>
           {history.length ? <ul>{history.slice(0, 4).map((item) => <li key={item.session_id}><span><strong>{item.session_title}</strong><small>{new Date(item.started_at).toLocaleDateString()} ? {item.subject_label || "No subject"}</small></span><span>{formatTimer(calculateSessionStatistics(item).activeFocusSeconds * 1000)} ? {item.status}</span></li>)}</ul>
           : <div className="inline-empty"><CalendarDays size={25} aria-hidden="true" /><p>Finished focus sessions will appear here.</p></div>}</section>
-          <aside className="content-card dashboard-planned"><h2>Plan your study</h2><p><ListTodo size={17} /> Task management is planned</p><p><ChartNoAxesColumnIncreasing size={17} /> Reporting is planned</p><Link className="text-link" to="/wellbeing">Well-being Center <ArrowRight size={15} /></Link></aside>
+          <DashboardTasks />
         </div>
     </div>;
 };
 
 export const FocusWorkspace = () => (
     <CameraEmotion />
-);
-
-export const TaskManager = () => (
-    <div className="page-stack">
-        <PageHeading title="Task Manager" description="A future home for academic tasks, subjects, priorities, due dates, and completion." />
-        <EmptyState title="No task data yet" icon={ListTodo}>Task creation and editing have not been implemented. No sample tasks are shown.</EmptyState>
-    </div>
 );
 
 export const StudyPlanner = () => (
@@ -142,7 +136,7 @@ export const SessionHistory = () => {
           {items.map((record) => { const stats = calculateSessionStatistics(record);
             const live = study.history.find((item) => item.session_id === record.session_id);
             const monitoring = live?.camera_enabled ? calculateSessionStatistics(live) : null;
-            return <tr key={record.session_id}><td><details><summary>{record.session_title}</summary><div className="history-detail"><p>Break {format(stats.breakSeconds)} ? Paused {format(stats.pausedSeconds)}</p><p>Unverified focus {format(stats.unverifiedFocusSeconds)} ? Cycles {stats.completedFocusCycles}</p>{monitoring && <>
+            return <tr key={record.session_id}><td><details><summary>{record.session_title}</summary><div className="history-detail">{record.task_title && <p>Task {record.task_title}</p>}<p>Break {format(stats.breakSeconds)} ? Paused {format(stats.pausedSeconds)}</p><p>Unverified focus {format(stats.unverifiedFocusSeconds)} ? Cycles {stats.completedFocusCycles}</p>{monitoring && <>
               <p>Camera observation coverage {monitoring.monitoringCoveragePercent == null ? "?" : `${monitoring.monitoringCoveragePercent.toFixed(1)}%`} ? Valid eye-monitoring coverage {monitoring.eyeMonitoringCoveragePercent == null ? "?" : `${monitoring.eyeMonitoringCoveragePercent.toFixed(1)}%`}</p>
               <p>Eligible focus {format(monitoring.monitoringEligibleSeconds)} ? Camera observations {format(monitoring.validMonitoringSeconds)} ? Valid eye monitoring {format(monitoring.validEyeMonitoringSeconds)}</p>
               <p>Face present {format(monitoring.facePresentSeconds)} ? Monitoring interruptions {format(monitoring.monitoringInterruptedSeconds)} ? Eye-closure events {monitoring.drowsinessEventCount}</p>

@@ -78,6 +78,8 @@ export default function AppShell() {
       <main id="workspace-content" className="page-content" tabIndex={-1}><NotificationToast />
         {account?.legacyLogin && <p role="status">Sign out and sign in again to enable saved study data for your account.</p>}
         {account?.saveNotice && <p role="status">{account.saveNotice} <button className="secondary-button" onClick={() => void account.flush()}>Retry session saves</button></p>}
+        {Object.entries(account?.blockedLinks ?? {}).map(([id, title]) => <p role="status" key={id}>
+          The linked task or subject for ?{title}? is unavailable. <button className="secondary-button" onClick={() => account.saveWithoutLink(id)}>Save without task or subject</button></p>)}
         {account?.notice && <p role="status">{account.notice} {account.notice.startsWith("Preferences could") && <button className="secondary-button" onClick={() => account.updateSettings({})}>Retry preferences</button>}</p>}
         <Outlet /></main>
     </div>

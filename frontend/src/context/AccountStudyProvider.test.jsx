@@ -17,10 +17,12 @@ function Workspace() {
   const account = useAccountStudy();
   return <>
     <button onClick={() => study.start({ mode: "stopwatch" })}>Start</button>
+    <button onClick={() => study.start({ mode: "stopwatch", taskId: owner, subjectId: other })}>Start linked</button>
     <button onClick={study.endEarly}>End</button>
     <button onClick={() => study.setDailyGoal(60)}>Set goal</button>
     <button onClick={() => void account.flush()}>Retry</button>
     <output>{account.saveNotice}</output>
+    {Object.entries(account.blockedLinks).map(([id, title]) => <button key={id} onClick={() => account.saveWithoutLink(id)}>Save {title} without link</button>)}
     <output>Daily goal {study.dailyGoalMinutes ?? "off"}</output>
   </>;
 }
@@ -74,6 +76,28 @@ describe("Phase 7 account study persistence", () => {
     expect(saves[1].url).toBe(saves[0].url);
     expect(saves[1].data).toEqual(saves[0].data);
     expect(request).toHaveBeenCalledWith(expect.objectContaining({ url: "/api/study/summary", accountToken: localStorage.getItem("token") }));
+  });
+
+  it("asks explicitly before detaching a finished session whose task or subject became unavailable", async () => {
+    const saves = [];
+    vi.spyOn(api, "request").mockImplementation(async (config) => {
+      if (config.method === "put") {
+        saves.push(config.data);
+        if (saves.length === 1) throw { response: { status: 409, data: { detail: { code: "study_link_unavailable" } } } };
+        return { data: config.data };
+      }
+      return { data: config.url.endsWith("/sessions") ? { items: [] } : {} };
+    });
+    open(owner);
+    fireEvent.click(screen.getByRole("button", { name: "Start linked" }));
+    fireEvent.click(screen.getByRole("button", { name: "End" }));
+    const fallback = await screen.findByRole("button", { name: /without link/i });
+    expect(saves).toHaveLength(1);
+    expect(saves[0]).toMatchObject({ task_id: owner, subject_id: other });
+    fireEvent.click(fallback);
+    await waitFor(() => expect(saves).toHaveLength(2));
+    expect(saves[1]).toMatchObject({ task_id: null, subject_id: null, study_plan_occurrence_id: null });
+    expect(saves[1].active_focus_seconds).toBe(saves[0].active_focus_seconds);
   });
 
   it("loads a saved goal and patches only the edited preference", async () => {

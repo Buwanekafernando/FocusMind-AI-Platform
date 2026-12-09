@@ -19,6 +19,21 @@ def ensure_study_indexes(database):
     sessions.create_index([("owner_id", 1), ("data.started_at", -1), ("session_id", -1)], name="study_owner_started")
     sessions.create_index([("owner_id", 1), ("data.status", 1), ("data.started_at", -1), ("session_id", -1)], name="study_owner_status_started")
 
+    sessions.create_index([("owner_id", 1), ("verified_links.task_id", 1), ("data.started_at", -1), ("session_id", -1)], name="study_owner_task_started")
+    tasks = database["tasks"]
+    for name, fields in (
+        ("tasks_owner_updated", [("updated_at", -1), ("_id", 1)]),
+        ("tasks_owner_status_due", [("status", 1), ("due_date", 1)]),
+        ("tasks_owner_subject", [("subject_id", 1)]),
+        ("tasks_owner_category", [("category_id", 1)]),
+    ):
+        tasks.create_index([("owner_id", 1), ("deleted_at", 1), *fields], name=name)
+    for collection in ("subjects", "categories"):
+        database[collection].create_index(
+            [("owner_id", 1), ("name_key", 1)], unique=True,
+            partialFilterExpression={"deleted_at": {"$type": "null"}}, name=f"{collection}_owner_active_name",
+        )
+
 
 def connect_database(settings: Settings) -> None:
     global client, db, face_emotion_collection, users_collection

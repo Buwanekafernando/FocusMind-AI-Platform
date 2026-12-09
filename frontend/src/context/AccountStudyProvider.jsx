@@ -13,6 +13,7 @@ export function AccountStudyProvider({ children }) {
   const [settings, setSettings] = useState({});
   const [consents, setConsents] = useState(null);
   const [notice, setNotice] = useState("");
+  const [blockedLinks, setBlockedLinks] = useState({});
   const [saveNotice, setSaveNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const pending = useRef(new Map());
@@ -29,13 +30,17 @@ export function AccountStudyProvider({ children }) {
       try {
         await request({ method: "put", url: `${studyApi}/sessions/${id}`, data: payload });
         pending.current.delete(id);
+        setBlockedLinks((items) => Object.fromEntries(Object.entries(items).filter(([key]) => key !== id)));
         try { localStorage.removeItem(storagePrefix + id); } catch { /* Storage may be disabled. */ }
         reload();
       } catch (error) {
         if (error.response?.status === 410) {
           pending.current.delete(id);
+          setBlockedLinks((items) => Object.fromEntries(Object.entries(items).filter(([key]) => key !== id)));
           try { localStorage.removeItem(storagePrefix + id); } catch { /* Storage may be disabled. */ }
           reload();
+        } else if (error.response?.data?.detail?.code === "study_link_unavailable") {
+          setBlockedLinks((items) => ({ ...items, [id]: payload.session_title }));
         } else if (!stale(error)) {
           const rejected = [409, 422].includes(error.response?.status);
           setSaveNotice(rejected ? "A finished session was rejected by the server. Its local retry copy is still available."
@@ -56,6 +61,16 @@ export function AccountStudyProvider({ children }) {
     catch { setSaveNotice("Retry storage is unavailable. Keep this tab open until the session saves."); }
     void flush();
   }, [accountId, flush, storagePrefix]);
+
+  const saveWithoutLink = useCallback((id) => {
+    const payload = pending.current.get(id);
+    if (!payload || sending.current.has(id)) return;
+    const unlinked = { ...payload, task_id: null, subject_id: null, study_plan_occurrence_id: null };
+    pending.current.set(id, unlinked);
+    try { localStorage.setItem(storagePrefix + id, JSON.stringify(unlinked)); } catch { /* Retry in this tab. */ }
+    setBlockedLinks((items) => Object.fromEntries(Object.entries(items).filter(([key]) => key !== id)));
+    void flush();
+  }, [flush, storagePrefix]);
 
   const updateSettings = useCallback((patch) => {
     if (!accountId) return;
@@ -137,7 +152,7 @@ export function AccountStudyProvider({ children }) {
   }, [settings.theme]);
 
   const value = useMemo(() => ({
-    enabled: Boolean(accountId), legacyLogin: Boolean(token && !accountId), request, saveSession, flush, revision, reload, settings, updateSettings, notice, saveNotice, consents, changeHistory,
-  }), [accountId, token, request, saveSession, flush, revision, reload, settings, updateSettings, notice, saveNotice, consents, changeHistory]);
+    enabled: Boolean(accountId), legacyLogin: Boolean(token && !accountId), request, saveSession, flush, blockedLinks, saveWithoutLink, revision, reload, settings, updateSettings, notice, saveNotice, consents, changeHistory,
+  }), [accountId, token, request, saveSession, flush, blockedLinks, saveWithoutLink, revision, reload, settings, updateSettings, notice, saveNotice, consents, changeHistory]);
   return <AccountStudyContext.Provider value={value}>{children}</AccountStudyContext.Provider>;
 }

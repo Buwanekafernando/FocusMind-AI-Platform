@@ -341,3 +341,38 @@ Camera measurements, expressions, closure events, and check-in answers remain in
 5. With webcam consent, run multiple focus intervals with a pause and a break. Verify camera-free and unverified time are separate, valid eye time is at most face-present time, and camera observation time is at most monitoring-eligible focus. Check the cumulative totals before reload. Webcam statistics are not saved with timer history.
 
 To include the real-MongoDB regression, run `$env:FOCUSMIND_TEST_REAL_MONGO = "1"` and `python -m pytest -q` from `backend`. The test only uses a generated, disposable database on localhost.
+
+
+## Phase 8 ? Task Manager
+
+Open [Task Manager](http://localhost:5173/tasks) or choose **New Task** on Dashboard. A title is sufficient. Add labels through **Manage subjects and categories**. Due dates use the browser's local calendar day. Pending, in-progress and completed are distinct states. Today, Upcoming and Overdue focus on incomplete work.
+
+Study time progress is verified focus from saved linked sessions divided by the optional estimate. Subtask progress is completed subtasks divided by the number of subtasks. These two measures are independent. The task checkbox and the **Mark Task Complete** action after a linked session are explicit completion actions. Task completion and reopening timestamps are retained in a bounded transition history.
+
+`tasks`, `subjects`, and `categories` use MongoDB ObjectIds and owner-scoped queries. Task indexes cover update order, status/due date, subject and category. Label indexes enforce a unique active name within an account. `study_sessions` adds an owner/validated-task/start index. Task and label deletion archives the record. Session History retains server-validated names captured when activity was saved. Archived tasks and labels cannot be used for new associations. An offline save with an unavailable association offers **Save without task or subject**. The previous raw Phase 7 IDs do not contribute task credit because they were not validated.
+
+| Endpoint | Usage |
+| --- | --- |
+| `GET/POST /api/tasks` | Paginate, filter and sort tasks, or create a task |
+| `GET/PATCH/DELETE /api/tasks/{id}` | Read, edit or archive a task |
+| `POST /api/tasks/{id}/complete`, `POST /api/tasks/{id}/reopen` | Explicit status transitions |
+| `POST /api/tasks/{id}/subtasks` | Add a subtask |
+| `PATCH/DELETE /api/tasks/{id}/subtasks/{subtask_id}` | Change a subtask title or completion, or remove it |
+| `GET /api/tasks/summary?today=YYYY-MM-DD` | Dashboard counts and focus shortcuts |
+| `GET/POST /api/subjects`, `GET/POST /api/categories` | List or create labels |
+| `PATCH/DELETE /api/subjects/{id}`, `PATCH/DELETE /api/categories/{id}` | Rename or archive a label |
+| `GET /api/study/sessions?task_id={id}` | Page through validated saved sessions linked to a task |
+
+Task time uses saved active focus minus unverified focus, including verified focus in cancelled sessions. Session saves are already unique by owner and session ID, so retries add no extra credit. Deleting a saved session removes its credit. No additional camera data is saved.
+
+### Phase 9 integration contract
+
+A future plan occurrence owns a list of task IDs. Validate each task and occurrence against the authenticated owner when assigning or saving links. A saved session may carry both a task ID and an occurrence ID. Task totals count each verified linked session once. Occurrence totals count only verified focus linked to that occurrence. Evaluate per-occurrence completion from configured duration and task-completion requirements. Task due dates, completion transitions, and the session snapshots of subject and category are available for later reminders and reporting.
+
+### Manual acceptance
+
+1. Create a title-only task on Dashboard. From Task Manager, edit a task, add a subject and category, assign a priority, due date and estimate, and add subtasks. Check Today, Upcoming, Completed, Overdue, search, sort and filters.
+2. Complete each subtask and confirm the parent stays incomplete. Complete and reopen the parent explicitly. Refresh and sign in again, then check that a second account has separate data.
+3. Start two focus sessions from the same task. Verify the displayed task and subject, test one camera-free session and one with camera consent, and confirm that saving adds each session once. Expand linked sessions, retry a save after disconnecting, and delete one session from Session History to check that progress decreases.
+4. Finish a linked session and use **Mark Task Complete**. Delete a task and confirm the study records remain. Try saving an offline session after its task was deleted and check the explicit unlink option.
+5. At phone, tablet and desktop widths, test theme changes, tab navigation, the create/edit dialog and keyboard dismissal. Verify Dashboard shows actual saved task counts and focus shortcuts.
