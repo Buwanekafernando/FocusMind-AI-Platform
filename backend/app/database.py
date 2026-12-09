@@ -16,6 +16,7 @@ users_collection = None
 def ensure_study_indexes(database):
     sessions = database["study_sessions"]
     sessions.create_index([("owner_id", 1), ("session_id", 1)], unique=True, name="study_owner_session")
+    sessions.create_index([("owner_id", 1), ("data.ended_at", 1), ("data.started_at", 1)], name="study_owner_report_window")
     sessions.create_index([("owner_id", 1), ("data.started_at", -1), ("session_id", -1)], name="study_owner_started")
     sessions.create_index([("owner_id", 1), ("data.status", 1), ("data.started_at", -1), ("session_id", -1)], name="study_owner_status_started")
 

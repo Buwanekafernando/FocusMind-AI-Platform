@@ -15,12 +15,12 @@ import WellbeingCenter from "./pages/WellbeingCenter";
 import {
   Dashboard,
   FocusWorkspace,
-  StudyAnalytics,
   SessionHistory,
   Settings,
 } from "./pages/WorkspacePages";
 import "./App.css";
 
+const StudyAnalytics = lazy(() => import("./pages/StudyAnalytics"));
 const StudyPlanner = lazy(() => import("./pages/StudyPlanner"));
 
 function AuthenticatedWorkspace() {
@@ -42,7 +42,7 @@ function App() {
               <Route path="/focus" element={<FocusWorkspace />} />
               <Route path="/tasks" element={<TaskManager />} />
               <Route path="/planner" element={<Suspense fallback={<p role="status">Loading study planner...</p>}><StudyPlanner /></Suspense>} />
-              <Route path="/analytics" element={<StudyAnalytics />} />
+              <Route path="/analytics" element={<Suspense fallback={<p role="status">Loading analytics...</p>}><StudyAnalytics /></Suspense>} />
               <Route path="/sessions" element={<SessionHistory />} />
               <Route path="/wellbeing" element={<WellbeingCenter />} />
               <Route path="/settings" element={<Settings />} />

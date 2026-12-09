@@ -17,6 +17,16 @@ export function studySessionPayload(record) {
   }));
   data.daily_active_seconds = Object.fromEntries(Object.entries(record.daily_active_seconds)
     .filter(([day, seconds]) => /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(seconds) && seconds >= 0));
+  if (record.timer_spans?.version === 1) {
+    const spans = record.timer_spans.spans.filter((span) => span.start_ms >= data.started_at && span.end_ms <= data.ended_at)
+      .map((span) => pick(span, ["kind", "start_ms", "end_ms", "seconds"]));
+    const placed = spans.reduce((total, span) => ({ ...total, [span.kind]: total[span.kind] + span.seconds }), { focus: 0, break: 0 });
+    data.timer_spans = {
+      version: 1, spans,
+      unplaced_focus_seconds: Math.max(0, data.active_focus_seconds - data.unverified_focus_seconds - placed.focus),
+      unplaced_break_seconds: Math.max(0, data.break_seconds - placed.break),
+    };
+  }
   return data;
 }
 

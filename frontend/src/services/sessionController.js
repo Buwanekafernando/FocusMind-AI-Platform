@@ -15,6 +15,30 @@ export const localDateKey = (timestamp) => {
 };
 const makeId = (prefix, now) => `${prefix}-${globalThis.crypto?.randomUUID?.() ?? `${Math.floor(now)}-${Math.random().toString(36).slice(2)}`}`;
 
+function appendTimerSpan(record, kind, start, end, durationMs) {
+  const spans = record.timer_spans.spans;
+  const from = Math.round(start);
+  const to = Math.round(end);
+  if (from < record.started_at || from < (spans.at(-1)?.end_ms ?? from) ||
+      to <= from || durationMs <= 0 || durationMs > to - from + CLOCK_DRIFT_TOLERANCE_MS + 2) return;
+  // Compact within UTC minutes. Modern reporting-zone hour boundaries are minute-aligned.
+  for (let cursor = from; cursor < to;) {
+    const boundary = (Math.floor(cursor / 60_000) + 1) * 60_000;
+    const segmentEnd = Math.min(boundary, to);
+    const seconds = durationMs * (segmentEnd - cursor) / (to - from) / 1000;
+    const previous = spans.at(-1);
+    if (previous?.kind === kind && previous.end_ms === cursor && previous.start_ms >= boundary - 60_000 &&
+        (previous.seconds + seconds) * 1000 <= segmentEnd - previous.start_ms + CLOCK_DRIFT_TOLERANCE_MS + 2) {
+      previous.end_ms = segmentEnd;
+      previous.seconds += seconds;
+    } else {
+      if (spans.length >= 4000) return;
+      spans.push({ kind, start_ms: cursor, end_ms: segmentEnd, seconds });
+    }
+    cursor = segmentEnd;
+  }
+}
+
 function addDailyDuration(record, durationMs, wallStart, wallEnd) {
   if (durationMs <= 0) return;
   const wallDuration = wallEnd - wallStart;
@@ -47,6 +71,7 @@ export function createStudySessionRecord(config, { id, createdAt, startedAt }) {
     completed_focus_cycles: 0, camera_enabled: false,
     monitoring_eligible_seconds: 0, valid_monitoring_seconds: 0, valid_eye_monitoring_seconds: 0, face_present_seconds: 0,
     drowsiness_event_count: 0, incorrect_alert_count: 0,
+    timer_spans: { version: 1, spans: [] },
     expression_observation_summary: {}, focus_intervals: [], break_intervals: [], daily_active_seconds: {},
   };
 }
@@ -172,12 +197,14 @@ export class StudySessionController {
     this.clockSuspensionMs += delta - monoDelta;
 
     let remainingDelta = delta;
+    let spanStart = this.lastWall;
     while (running(this.phase) && this.remainingMs !== null && remainingDelta >= this.remainingMs) {
       const consumed = this.remainingMs;
       remainingDelta -= consumed;
       const intervalStart = this.currentInterval?.started_at ?? this.currentBreak?.started_at;
       const deadline = Math.max(intervalStart, Math.min(wall, this.lastWall + consumed));
-      this.#advance(consumed, deadline, uncertain);
+      this.#advance(consumed, deadline, uncertain, spanStart);
+      spanStart = deadline;
       const deadlineMono = mono - Math.min(monoDelta, remainingDelta);
       if (this.phase === "FOCUS_ACTIVE") this.#completeFocus(deadlineMono, deadline, !uncertain);
       else this.#completeBreak(deadlineMono, deadline, !uncertain);
@@ -190,7 +217,7 @@ export class StudySessionController {
         break;
       }
     }
-    this.#advance(remainingDelta, wall, uncertain);
+    this.#advance(remainingDelta, wall, uncertain, spanStart);
     this.lastMono = mono; this.lastWall = wall;
     if (this.phase !== "COMPLETED") this.#updateElapsed(mono);
   }
@@ -338,12 +365,13 @@ export class StudySessionController {
     return { phase: this.phase, config: { ...this.config }, record: copyRecord(this.record), focusIntervalId: this.currentInterval?.interval_id ?? null, cameraConsentEpoch: this.cameraConsentEpoch, remainingMs: isStopwatch && this.phase === "FOCUS_ACTIVE" ? null : Math.max(0, this.remainingMs ?? 0), stopwatchElapsedMs: isStopwatch ? timerValueMs : null, currentIntervalElapsedMs: currentIntervalElapsed, intervalElapsedMs: elapsed, breakKind: this.breakKind, pendingNext: this.pendingNext ? { ...this.pendingNext } : null, summary: calculateSessionStatistics(this.record) };
   }
 
-  #advance(delta, wall, uncertain = false) {
+  #advance(delta, wall, uncertain, spanStart) {
     if (delta <= 0 || !this.record) return;
     if (uncertain && running(this.phase)) this.record.unverified_elapsed_seconds += delta / 1000;
     if (this.phase === "FOCUS_ACTIVE") {
       const counted = this.remainingMs === null ? delta : Math.min(delta, Math.max(0, this.remainingMs));
       this.record.active_focus_seconds += counted / 1000;
+      if (!uncertain) appendTimerSpan(this.record, "focus", spanStart, wall, counted);
       this.elapsedIntervalMs += counted;
       if (this.currentInterval) this.currentInterval.active_ms += counted;
       if (uncertain) {
@@ -358,6 +386,7 @@ export class StudySessionController {
     } else if (this.phase === "BREAK_ACTIVE") {
       const counted = this.remainingMs === null ? delta : Math.min(delta, Math.max(0, this.remainingMs));
       this.record.break_seconds += counted / 1000;
+      if (!uncertain) appendTimerSpan(this.record, "break", spanStart, wall, counted);
       if (this.currentBreak) this.currentBreak.actual_ms += counted;
       this.elapsedIntervalMs += counted;
       if (this.remainingMs !== null) this.remainingMs = Math.max(0, this.remainingMs - delta);

@@ -390,3 +390,31 @@ body:has(.focus-workspace.focus-mode) .app-sidebar, body:has(.focus-workspace.fo
   .planner-cell-label { display: none; }
   .planner-day-count { font-size: .65rem; }
 }
+
+/* Study Analytics */
+.analytics-page {
+  --chart-a: var(--accent);
+  --chart-b: #b47229;
+  --chart-c: #677bc0;
+  --chart-d: #94719d;
+  --chart-e: #328d87;
+}
+.report-controls, .report-availability { display: grid; gap: 12px; }
+.report-controls label { display: grid; gap: 4px; min-width: 0; }
+.report-controls select, .report-controls input { width: 100%; min-width: 0; }
+.report-metric-grid, .report-chart-grid { display: grid; gap: 12px; min-width: 0; }
+.report-metric-grid { grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); }
+.report-chart-grid { grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr)); }
+.report-metric-grid .metric-card h3, .report-chart h3 { color: var(--ink); margin: 0; font-size: 1rem; }
+.report-chart { margin: 0; min-width: 0; display: grid; align-content: start; gap: 8px; }
+.report-chart-plot { width: 100%; min-width: 0; height: 245px; }
+.report-table-wrap { width: 100%; overflow: auto; margin: 8px 0; max-height: 24rem; }
+.report-table { border-collapse: collapse; min-width: 100%; text-align: left; }
+.report-table caption { text-align: left; font-weight: 650; }
+.report-table td, .report-table th { border-bottom: 1px solid var(--line); padding: 5px 7px; text-align: left; }
+.report-heat-scroll { overflow-x: auto; padding: 4px 0; }
+.report-hour-grid { min-width: 440px; display: grid; gap: 3px; }
+.report-hour-row { display: grid; grid-template-columns: 34px repeat(24, minmax(12px, 1fr)); gap: 2px; font-size: .73rem; }
+.report-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.report-heat-cell { min-height: 16px; border-radius: 3px; background: color-mix(in srgb, var(--accent) calc(var(--heat) * 80%), var(--surface-soft)); }
+.report-calendar-grid .report-heat-cell { font-size: .72rem; padding: 2px; text-align: center; min-height: 20px; }

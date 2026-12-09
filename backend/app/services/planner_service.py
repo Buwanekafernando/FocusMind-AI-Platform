@@ -226,6 +226,7 @@ def render_occurrence(item, tasks, sessions, now):
             "start_ms": item["start_ms"], "end_ms": item["end_ms"], "eligible_from_ms": item["eligible_from_ms"],
             "created_at": item["created_at"], "cancelled_at": item.get("cancelled_at"), "replacement_of": item.get("replacement_of"),
             "replacement_id": str(item["replacement"]["_id"]) if item.get("replacement") else None,
+            "replacement_kind": item.get("replacement_request", {}).get("kind"),
             "dst_adjusted": item["dst_adjusted"], "revision": item["revision"], "link_revision": item["link_revision"], "status": state, "completed_at": completion,
             "target_seconds": item["target_seconds"], "recorded_seconds": focus,
             "remaining_seconds": 0 if duration_at is not None else max(0, item["target_seconds"] - focus),

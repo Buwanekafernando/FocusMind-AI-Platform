@@ -56,7 +56,7 @@ def verified_session_links(account, data):
 
 
 def session_response(record):
-    data = record["data"]
+    data = {key: value for key, value in record["data"].items() if key != "timer_spans"}
     links = record.get("verified_links", {})
     return {"session_id": record["session_id"], **data,
             "subject_label": links.get("subject_name") or data.get("subject_label"),
@@ -82,7 +82,7 @@ def save_session(session_id: Identifier, data: SessionData, account=Depends(get_
                     raise HTTPException(503, "Retry this session save") from None
         if "data" not in record:
             raise HTTPException(410, "This session was deleted")
-        if {"study_plan_revision": None, **record["data"]} != value:
+        if {"study_plan_revision": None, "timer_spans": None, **record["data"]} != value:
             raise HTTPException(409, "This session identifier already has a different saved record")
     return session_response(record)
 

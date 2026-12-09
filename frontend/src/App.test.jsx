@@ -81,6 +81,7 @@ describe('FocusMind application routes', () => {
   });
 
   it('provides a page foundation at every planned route', async () => {
+    await Promise.all([import('./pages/StudyPlanner'), import('./pages/StudyAnalytics')]);
     const routes = [
       ['/dashboard', /welcome to focusmind/i],
       ['/focus', 'Focus Workspace'],
@@ -93,8 +94,8 @@ describe('FocusMind application routes', () => {
     ];
     for (const [path, heading] of routes) {
       const view = openRoute(path);
-      expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: heading }, { timeout: 4000 })).toBeInTheDocument();
       view.unmount();
     }
-  });
+  }, 15000);
 });

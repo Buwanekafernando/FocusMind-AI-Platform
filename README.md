@@ -418,3 +418,53 @@ Plan reminders are opt-in and use the existing notification system. Scheduled oc
 5. Enable a scheduled reminder and optional browser delivery. Verify a single notification across two open tabs. Check the date controls, form labels, and dialog keyboard behavior across desktop and mobile layouts.
 
 Phase 10 can use stable occurrence IDs, original and replacement links, planned targets, verified session attribution, task completion transitions, dated goal edits, and outcome timestamps. There is no analytics dashboard change in Phase 9.
+
+
+## Phase 10.1 Study Analytics
+
+Open [Study Analytics](http://localhost:5173/analytics) after signing in. The report has day, week, month, and custom ranges. URL parameters retain the selected section, dates, time zone, subject, task, and plan. The reporting window is inclusive of the first local date and exclusive of the API's `before` date. The previous report uses the same filters and availability rules, including whole previous months for month presets.
+
+| Metric | Definition |
+| --- | --- |
+| Verified study | Saved verified focus placed in the selected dates plus legacy totals on their original saved civil dates. Verified time without a reliable placement contributes to the period total only if the full session is contained in the period. |
+| Session counts and average | Sessions starting inside the reporting window. Average verified session duration uses their whole-session verified totals. |
+| Completed and average focus intervals | Intervals ending within the window. The average uses recorded active timer time and includes the sample count. |
+| Break time | UTC-placed break time, plus known break totals for fully contained sessions. Daily stacked charts use placed spans only. |
+| Daily and weekly goals | Account-wide verified activity against recorded dated targets. Weekly results cover full Monday-based weeks. Unknown targets and date placement that cannot support goal evaluation are unavailable. |
+| Tasks | Incomplete, overdue and completed as of the window's end. The completion-rate cohort contains tasks due within the selected dates. Completion trends count explicit transitions. |
+| Planner | Occurrences scheduled for the selected dates, with verified saved credit owned by each occurrence. Cancelled targets are excluded from the planned total. Replacement activity is counted on the new occurrence's date. |
+| Well-being activity | Timer-only descriptive values. An uninterrupted run uses contiguous reliable focus spans. A long run has at least 60 verified minutes within the reporting window. |
+
+The backend serves `GET /api/analytics/report` for the combined dashboard and `GET /api/analytics/overview`, `/performance`, `/tasks`, `/planner`, and `/wellbeing` under the same prefix. Use `first`, `before`, `tz`, and optional `period`, `subject_id`, `task_id`, or `plan_id`. `GET /api/analytics/options` lists owner-scoped filter choices, including historical labels. Windows are limited to 366 days, with additional record and recurrence expansion limits. Narrow large reports when prompted.
+
+New `study_sessions.data.timer_spans` stores versioned UTC focus and break spans and explicit unplaced totals. The `study_owner_report_window` index covers owner, session end and session start. Legacy sessions can still be replayed. Historic browser-date focus remains visible, but hourly charts and break placement require UTC spans. The report distinguishes unverified elapsed time from verified timer time and does not collect camera or voluntary check-in history. All charts use the same values as their accessible tables.
+
+### Local MongoDB preparation for Phase 10.2
+
+The existing configured deployment reports standalone topology. Ordinary analytics works there. For an isolated transaction-capable test, use a different data directory and a spare loopback port. Run the commands below only when preparing Phase 10.2. Select an empty directory created for that purpose. The existing MongoDB service, its data directory, and the project's ordinary `.env` should stay in place. [MongoDB development replica set documentation](https://www.mongodb.com/docs/manual/tutorial/deploy-replica-set-for-testing/)
+
+In a separate PowerShell window, replace the path below with that empty directory:
+
+```powershell
+mongod --replSet focusmindPhase102 --port 27018 --bind_ip localhost --dbpath "D:\MongoDBocusmind-phase102-test"
+```
+
+Connect to the new port from a second window and initialize only that instance:
+
+```powershell
+mongosh "mongodb://localhost:27018/admin"
+```
+
+```javascript
+rs.initiate({ _id: "focusmindPhase102", members: [{ _id: 0, host: "localhost:27018" }] })
+db.hello()
+```
+
+Wait for `isWritablePrimary: true` and `setName: "focusmindPhase102"`. For an isolated backend process, set `MONGODB_URL=mongodb://localhost:27018/?replicaSet=focusmindPhase102` and use a fresh test database name. Run an actual transaction integration test against the disposable database before enabling sensitive writes. Keep a single-node setup local and use test data only. [MongoDB replica set initialization](https://www.mongodb.com/docs/manual/reference/method/rs.initiate/)
+
+### Manual acceptance
+
+1. On a test account, save a study session with a focus interval and break. Compare Dashboard, Session History, and the same reporting dates in Study Analytics. Open a chart's data table and compare its values with the tooltip.
+2. Change the reporting zone and review UTC-spanned activity near midnight. Compare a period containing legacy sessions and verify that missing detailed coverage is visible. Check unknown goals and a comparison with no previous sessions.
+3. Save focus linked to a task and a plan occurrence. Complete and reopen the task, carry the plan forward, and delete a saved session. Verify totals recalculate without transferring credit to the replacement.
+4. Share or reload the report URL and check date, zone, and dimension filters. Sign in to a second account and check isolation. Verify light, dark, and system themes at desktop and mobile sizes.

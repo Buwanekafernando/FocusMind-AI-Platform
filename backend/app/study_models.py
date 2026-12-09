@@ -21,6 +21,20 @@ class FocusInterval(StrictInput):
     status: Literal["completed", "interrupted", "stopped", "ended-early", "cancelled"]
 
 
+class TimerSpan(StrictInput):
+    kind: Literal["focus", "break"]
+    start_ms: Timestamp
+    end_ms: Timestamp
+    seconds: Seconds
+
+
+class TimerSpans(StrictInput):
+    version: Literal[1]
+    spans: list[TimerSpan] = Field(max_length=4000)
+    unplaced_focus_seconds: Seconds
+    unplaced_break_seconds: Seconds
+
+
 class SessionData(StrictInput):
     session_title: Annotated[str, Field(min_length=1, max_length=80)]
     session_mode: Mode
@@ -41,6 +55,7 @@ class SessionData(StrictInput):
     subject_label: Annotated[str, Field(max_length=80)] | None = None
     study_plan_occurrence_id: Identifier | None = None
     study_plan_revision: int | None = Field(default=None, ge=0)
+    timer_spans: TimerSpans | None = None
     focus_intervals: list[FocusInterval] = Field(max_length=500)
     daily_active_seconds: dict[str, Seconds] = Field(max_length=370)
 
@@ -69,6 +84,18 @@ class SessionData(StrictInput):
             raise ValueError("Focus intervals do not reconcile with session duration")
         if sum(item.status == "completed" for item in intervals) != self.completed_focus_cycles:
             raise ValueError("Completed focus interval count does not match")
+        if self.timer_spans is not None:
+            cursor = self.started_at
+            sums = {"focus": self.timer_spans.unplaced_focus_seconds, "break": self.timer_spans.unplaced_break_seconds}
+            for span in self.timer_spans.spans:
+                if not cursor <= span.start_ms < span.end_ms <= self.ended_at:
+                    raise ValueError("Timer spans must be ordered, non-overlapping and inside the session")
+                if not 0 < span.seconds <= (span.end_ms - span.start_ms + 2002) / 1000:
+                    raise ValueError("Invalid timer span duration")
+                sums[span.kind] += span.seconds
+                cursor = span.end_ms
+            if abs(sums["focus"] - max(0, self.active_focus_seconds - self.unverified_focus_seconds)) > 0.01 or abs(sums["break"] - self.break_seconds) > 0.01:
+                raise ValueError("Timer spans do not reconcile with session totals")
         return self
 
 

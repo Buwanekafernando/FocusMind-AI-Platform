@@ -1,7 +1,7 @@
 import DashboardPlanner from "../components/PlannerSchedule";
 import { DashboardTasks } from "./TaskManager";
-import { ArrowRight, CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Goal, Timer, Trophy } from "lucide-react";
-import { createElement, useEffect, useRef, useState } from "react";
+import { ArrowRight, CalendarDays, Clock3, Goal, Timer, Trophy } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import CameraEmotion from "../components/CameraEmotion";
 import ThemeControl from "../components/ThemeControl";
@@ -10,14 +10,6 @@ import NotificationPreferences from "../components/NotificationPreferences";
 import { useAccountStudy } from "../context/accountStudyState";
 import useStudySession from "../hooks/useStudySession";
 import { calculateSessionStatistics } from "../services/sessionController";
-
-const EmptyState = ({ title, children, icon = CalendarDays }) => (
-    <section className="empty-state">
-        <span className="metric-icon">{createElement(icon, { size: 21, "aria-hidden": true })}</span>
-        <h2>{title}</h2>
-        <p>{children}</p>
-    </section>
-);
 
 export const Dashboard = () => {
     const study = useStudySession();
@@ -63,13 +55,6 @@ export const Dashboard = () => {
 
 export const FocusWorkspace = () => (
     <CameraEmotion />
-);
-
-export const StudyAnalytics = () => (
-    <div className="page-stack">
-        <PageHeading title="Study Analytics" description="Future reports will summarize study sessions, expression observations, drowsiness trends, and task progress." />
-        <EmptyState title="Session analytics are not available yet" icon={ChartNoAxesColumnIncreasing}>Reporting is planned for Phase 10.</EmptyState>
-    </div>
 );
 
 export const SessionHistory = () => {
