@@ -2,7 +2,9 @@
 
 from typing import Optional
 
+from bson import ObjectId
 from pymongo import MongoClient
+from pymongo.errors import PyMongoError
 
 from app.config import Settings
 
@@ -11,6 +13,7 @@ client: Optional[MongoClient] = None
 db = None
 face_emotion_collection = None
 users_collection = None
+monitoring_transactions = False
 
 
 def ensure_study_indexes(database):
@@ -46,8 +49,30 @@ def ensure_study_indexes(database):
     occurrences.create_index([("owner_id", 1), ("replacement.local_date", 1)], name="occurrence_owner_replacement_date")
 
 
+    history = database["study_monitoring_history"]
+    history.create_index([("owner_id", 1), ("session_id", 1)], unique=True, name="monitoring_owner_session")
+    history.create_index([("owner_id", 1), ("end_ms", 1)], name="monitoring_owner_end")
+    history.create_index("expires_at", expireAfterSeconds=0, name="monitoring_expiry")
+
+
+def verify_monitoring_transactions(candidate, database):
+    try:
+        topology = candidate.admin.command("hello")
+        if not (topology.get("setName") or topology.get("msg") == "isdbgrid"):
+            return False
+        # Exercise write authorization and transaction commit without inserting a probe record.
+        missing = ObjectId()
+        with candidate.start_session() as session:
+            with session.start_transaction():
+                for name in ("study_sessions", "study_monitoring_history"):
+                    database[name].update_one({"_id": missing}, {"$unset": {"transaction_probe": ""}}, session=session)
+        return True
+    except PyMongoError:
+        return False
+
+
 def connect_database(settings: Settings) -> None:
-    global client, db, face_emotion_collection, users_collection
+    global client, db, face_emotion_collection, users_collection, monitoring_transactions
     if client is not None:
         return
     try:
@@ -70,6 +95,7 @@ def connect_database(settings: Settings) -> None:
     except Exception:
         candidate.close()
         raise RuntimeError("Unable to initialize study session indexes.") from None
+    monitoring_transactions = verify_monitoring_transactions(candidate, database)
     client = candidate
     db = database
     face_emotion_collection = db["face_emotions"]
@@ -77,7 +103,8 @@ def connect_database(settings: Settings) -> None:
 
 
 def close_database() -> None:
-    global client, db, face_emotion_collection, users_collection
+    global client, db, face_emotion_collection, users_collection, monitoring_transactions
+    monitoring_transactions = False
     active_client = client
     client = db = face_emotion_collection = users_collection = None
     if active_client is not None:

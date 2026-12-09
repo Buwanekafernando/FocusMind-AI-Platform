@@ -6,6 +6,8 @@ import useEyeCalibration from "../hooks/useEyeCalibration";
 import useAudioAlert from "../hooks/useAudioAlert";
 import useNotifications from "../hooks/useNotifications";
 import MonitoringContext from "./monitoringStateContext";
+import { useAccountStudy } from "./accountStudyState";
+import { MonitoringHistoryCollector } from "../services/monitoringHistory";
 
 export function MonitoringProvider({ children }) {
   const recommendations = useNotifications();
@@ -30,6 +32,10 @@ export function MonitoringProvider({ children }) {
   const [showLandmarkOverlay, setShowLandmarkOverlay] = useState(false);
   const stopMonitoringRef = useRef(() => {});
   const study = useStudySession();
+  const privacy = useAccountStudy()?.monitoringPrivacy;
+  const historyConsent = privacy?.pausedLocally ? null : privacy?.consent;
+  const finalizeHistory = privacy?.registerFinalizer;
+  const archive = useRef(null);
   const phase = study.snapshot.phase;
   const active = phase === "FOCUS_ACTIVE";
   const sessionStatus = active ? "active" : phase === "FOCUS_PAUSED" ? "paused" : ["BREAK_ACTIVE", "BREAK_PAUSED", "AWAITING_NEXT_INTERVAL"].includes(phase) ? "break" : phase === "COMPLETED" ? "completed" : phase === "CANCELLED" ? "cancelled" : "idle";
@@ -42,6 +48,35 @@ export function MonitoringProvider({ children }) {
   const cameraSuspended = cameraAuthorized && active && Boolean(failure);
   const { clearMonitoringContinuity, setMonitoringExpected, recordMonitoringObservation, recordExpressionObservation, recordDrowsinessEvent } = study;
   const session = { status: sessionStatus };
+  useEffect(() => {
+    if (!sessionId || !historyConsent?.enabled) archive.current = null;
+    else if (active && (archive.current?.sessionId !== sessionId || archive.current?.generation !== historyConsent.generation)) {
+      archive.current = new MonitoringHistoryCollector(sessionId, historyConsent.generation, historyConsent.effective_ms);
+    }
+    if (active && cameraConsent) archive.current?.enable(Date.now());
+    else archive.current?.suspend(Date.now());
+  }, [sessionId, active, cameraConsent, historyConsent]);
+  useEffect(() => {
+    if (!finalizeHistory) return undefined;
+    const unregister = finalizeHistory((record) => {
+      if (!record) { archive.current = null; return null; }
+      const collector = archive.current;
+      archive.current = null;
+      return collector?.sessionId === record.session_id ? collector.finish(record) : null;
+    });
+    return () => { unregister(); archive.current = null; };
+  }, [finalizeHistory]);
+  useEffect(() => {
+    const hidden = () => {
+      if (document.visibilityState === "hidden" && archive.current) archive.current.previousExpression = null;
+    };
+    document.addEventListener("visibilitychange", hidden);
+    return () => document.removeEventListener("visibilitychange", hidden);
+  }, []);
+  const observeExpression = useCallback((label, captureEpoch, timestamp) => {
+    if (captureEpoch === epoch && document.visibilityState !== "hidden") archive.current?.expression(label, timestamp);
+    recordExpressionObservation(label, captureEpoch);
+  }, [epoch, recordExpressionObservation]);
   const audioRef = useRef(null);
   const drowsinessRef = useRef(null);
   const handleDrowsinessAlert = useCallback(async (event) => {
@@ -68,6 +103,7 @@ export function MonitoringProvider({ children }) {
     if (!metadata || result?.status === "observation-gap") clearMonitoringContinuity();
     observeCalibration(result, metadata);
     const outcome = observeDrowsiness(result, metadata);
+    archive.current?.observe(result, metadata, outcome);
     if (cameraConsent && metadata) {
       recordMonitoringObservation(result, { ...metadata, eyeUsable: outcome?.monitoringAvailability === "available" });
     }
@@ -75,6 +111,7 @@ export function MonitoringProvider({ children }) {
   const cancelCalibration = calibration.cancel;
   const pauseEyeMonitoring = drowsiness.pause;
   const interrupt = useCallback(() => {
+    archive.current?.suspend(Date.now());
     cancelCalibration("Camera monitoring interrupted. Calibration stopped.");
     pauseEyeMonitoring();
     clearMonitoringContinuity();
@@ -114,7 +151,7 @@ export function MonitoringProvider({ children }) {
     captureEpoch: epoch,
     backgroundConsent,
     onResumeRequired: requireResume,
-    onExpressionObservation: recordExpressionObservation,
+    onExpressionObservation: observeExpression,
     onLandmarkObservation: observeLandmarks,
   });
   const audio = useAudioAlert({ active: active && cameraConsent && cameraHook.cameraStatus === "active", allowed: recommendations.preferences.enabled && recommendations.preferences.drowsiness && recommendations.preferences.drowsinessAudioAllowed, volume: recommendations.preferences.audioVolume });

@@ -418,3 +418,11 @@ body:has(.focus-workspace.focus-mode) .app-sidebar, body:has(.focus-workspace.fo
 .report-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
 .report-heat-cell { min-height: 16px; border-radius: 3px; background: color-mix(in srgb, var(--accent) calc(var(--heat) * 80%), var(--surface-soft)); }
 .report-calendar-grid .report-heat-cell { font-size: .72rem; padding: 2px; text-align: center; min-height: 20px; }
+
+.session-timeline {
+  padding-inline-start: 1.4rem;
+}
+.session-timeline li {
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--line);
+}

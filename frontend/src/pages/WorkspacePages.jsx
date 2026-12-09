@@ -1,7 +1,7 @@
 import DashboardPlanner from "../components/PlannerSchedule";
 import { DashboardTasks } from "./TaskManager";
 import { ArrowRight, CalendarDays, Clock3, Goal, Timer, Trophy } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import CameraEmotion from "../components/CameraEmotion";
 import ThemeControl from "../components/ThemeControl";
@@ -10,6 +10,8 @@ import NotificationPreferences from "../components/NotificationPreferences";
 import { useAccountStudy } from "../context/accountStudyState";
 import useStudySession from "../hooks/useStudySession";
 import { calculateSessionStatistics } from "../services/sessionController";
+
+const MonitoringPrivacySettings = lazy(() => import("../components/MonitoringPrivacySettings"));
 
 export const Dashboard = () => {
     const study = useStudySession();
@@ -121,7 +123,7 @@ export const SessionHistory = () => {
               <p>Eligible focus {format(monitoring.monitoringEligibleSeconds)} ? Camera observations {format(monitoring.validMonitoringSeconds)} ? Valid eye monitoring {format(monitoring.validEyeMonitoringSeconds)}</p>
               <p>Face present {format(monitoring.facePresentSeconds)} ? Monitoring interruptions {format(monitoring.monitoringInterruptedSeconds)} ? Eye-closure events {monitoring.drowsinessEventCount}</p>
             </>}</div></details></td><td>{new Date(record.started_at).toLocaleDateString()}</td><td>{format(stats.activeFocusSeconds)}</td><td><span className="session-state">{record.status}</span></td><td>{record.subject_label || "?"}</td>
-            {enabled && <td><button className="secondary-button" aria-label={`Delete ${record.session_title}`} onClick={() => { setSelection(record); setDeleteError(""); clearDialog.current.showModal(); }}>Delete</button></td>}</tr>; })}
+            {enabled && <td><Link className="secondary-button" to={`/sessions/${record.session_id}`}>Analyze session</Link> <button className="secondary-button" aria-label={`Delete ${record.session_title}`} onClick={() => { setSelection(record); setDeleteError(""); clearDialog.current.showModal(); }}>Delete</button></td>}</tr>; })}
           {!items.length && <tr><td colSpan={enabled ? 6 : 5}>No sessions match these filters.</td></tr>}
           </tbody></table></div>}
           {enabled && ready && !result?.error && <div className="control-actions" aria-label="Session history pagination">
@@ -139,22 +141,7 @@ export const SessionHistory = () => {
 };
 
 function HistoryPrivacy() {
-    const account = useAccountStudy();
-    const [busy, setBusy] = useState(false);
-    const change = async (category, granted) => {
-      setBusy(true);
-      try { await account.changeHistory(category, granted); }
-      finally { setBusy(false); }
-    };
-    return <section className="content-card"><h2>Privacy</h2>
-      <p>Camera processing stays in your browser. FocusMind saves timer activity and account preferences. Monitoring summaries and voluntary check-ins stay in memory in this release.</p>
-      {account?.enabled && account.consents && <>
-        <p>Choose separate permissions for future history collection. You can revoke either permission or delete its history here.</p>
-        {[["monitoring", "Derived monitoring history"], ["wellbeing", "Voluntary well-being history"]].map(([key, label]) =>
-          <div key={key}><label><input type="checkbox" disabled={busy} checked={account.consents[key]} onChange={(event) => void change(key, event.target.checked)} /> Allow {label.toLowerCase()}</label>
-          <button className="secondary-button" disabled={busy} onClick={() => { if (window.confirm(`Delete ${label.toLowerCase()} and revoke permission?`)) void change(key); }}>Delete {label.toLowerCase()}</button></div>)}
-      </>}
-    </section>;
+    return <section className="content-card"><h2>Privacy</h2><Suspense fallback={<p role="status">Loading monitoring preferences...</p>}><MonitoringPrivacySettings /></Suspense></section>;
 }
 
 export const Settings = () => (

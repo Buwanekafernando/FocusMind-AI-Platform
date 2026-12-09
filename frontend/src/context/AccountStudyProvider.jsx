@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import AuthContext from "./AuthContext";
 import { AccountStudyContext } from "./accountStudyState";
 import api from "../services/api";
+import { useMonitoringPrivacy } from "../hooks/useMonitoringPrivacy";
 import { localDateKey } from "../services/sessionController";
 import { studySessionPayload } from "../services/studyPersistence";
 
@@ -22,6 +23,8 @@ export function AccountStudyProvider({ children }) {
   const preferenceWrites = useRef(Promise.resolve());
   const unsavedSettings = useRef({});
   const request = useCallback((options) => api.request({ ...options, accountToken: token }), [token]);
+  const monitoringPrivacy = useMonitoringPrivacy(accountId, request);
+  const { stage, send, discard } = monitoringPrivacy;
   const reload = useCallback(() => setRevision((value) => value + 1), []);
   const flush = useCallback(async () => {
     if (!accountId) return;
@@ -34,8 +37,10 @@ export function AccountStudyProvider({ children }) {
         setBlockedLinks((items) => Object.fromEntries(Object.entries(items).filter(([key]) => key !== id)));
         try { localStorage.removeItem(storagePrefix + id); } catch { /* Storage may be disabled. */ }
         reload();
+        void send(id).then((saved) => { if (saved) reload(); });
       } catch (error) {
         if (error.response?.status === 410) {
+          discard(id);
           pending.current.delete(id);
           setBlockedLinks((items) => Object.fromEntries(Object.entries(items).filter(([key]) => key !== id)));
           try { localStorage.removeItem(storagePrefix + id); } catch { /* Storage may be disabled. */ }
@@ -52,16 +57,17 @@ export function AccountStudyProvider({ children }) {
       }
     }
     if (!pending.current.size) setSaveNotice("");
-  }, [accountId, request, reload, storagePrefix]);
+  }, [accountId, request, reload, storagePrefix, send, discard]);
 
   const saveSession = useCallback((record) => {
     if (!accountId) return;
+    stage(record);
     const payload = studySessionPayload(record);
     pending.current.set(record.session_id, payload);
     try { localStorage.setItem(storagePrefix + record.session_id, JSON.stringify(payload)); }
     catch { setSaveNotice("Retry storage is unavailable. Keep this tab open until the session saves."); }
     void flush();
-  }, [accountId, flush, storagePrefix]);
+  }, [accountId, flush, storagePrefix, stage]);
 
   const saveWithoutLink = useCallback((id) => {
     const payload = pending.current.get(id);
@@ -156,7 +162,7 @@ export function AccountStudyProvider({ children }) {
   }, [settings.theme]);
 
   const value = useMemo(() => ({
-    enabled: Boolean(accountId), legacyLogin: Boolean(token && !accountId), request, saveSession, flush, blockedLinks, saveWithoutLink, revision, reload, settings, updateSettings, notice, saveNotice, consents, changeHistory,
-  }), [accountId, token, request, saveSession, flush, blockedLinks, saveWithoutLink, revision, reload, settings, updateSettings, notice, saveNotice, consents, changeHistory]);
+    enabled: Boolean(accountId), legacyLogin: Boolean(token && !accountId), request, saveSession, flush, blockedLinks, saveWithoutLink, revision, reload, settings, updateSettings, notice, saveNotice, consents, changeHistory, monitoringPrivacy,
+  }), [accountId, token, request, saveSession, flush, blockedLinks, saveWithoutLink, revision, reload, settings, updateSettings, notice, saveNotice, consents, changeHistory, monitoringPrivacy]);
   return <AccountStudyContext.Provider value={value}>{children}</AccountStudyContext.Provider>;
 }

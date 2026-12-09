@@ -1,5 +1,6 @@
+import MonitoringReport from "../components/MonitoringReport";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAccountStudy } from "../context/accountStudyState";
 import { useTaskQuery } from "../hooks/useTaskQuery";
 import { addCalendarDays, calendarRange, formatCalendarDate, moveCalendar } from "../utils/plannerCalendar";
@@ -240,8 +241,9 @@ export default function StudyAnalytics() {
   const dimensions = Object.fromEntries(["subject_id", "task_id", "plan_id"].map((key) => [key, search.get(key) ?? ""]));
   const filters = { first, before, tz: zone, period, ...Object.fromEntries(Object.entries(dimensions).filter(([, value]) => value)) };
   const dateValid = first < before;
-  const query = useTaskQuery(dateValid ? "/api/analytics/report" : null, filters);
+  const query = useTaskQuery(dateValid && section !== "monitoring" ? "/api/analytics/report" : null, filters);
   const options = useTaskQuery("/api/analytics/options");
+  const recent = useTaskQuery("/api/study/sessions", { limit: 5 });
   const set = (patch) => setSearch(Object.fromEntries(Object.entries({ ...filters, section, ...patch }).filter(([, value]) => value)));
   const changePeriod = (next) => set({ period: next, ...(next === "custom" ? {} : windowFor(first, next)) });
   const move = (direction) => {
@@ -288,14 +290,22 @@ export default function StudyAnalytics() {
         {sections.map(([key, name]) => <button key={key} type="button" aria-pressed={section === key}
           className={section === key ? "primary-link" : "secondary-button"} onClick={() => set({ section: key })}>{name}</button>)}
       </nav>
+      <details className="content-card"><summary>Analyze a saved session</summary>
+        {recent.loading && <p role="status">Loading saved sessions...</p>}
+        {recent.error && <p>Recent sessions could not be loaded.</p>}
+        {!!recent.data?.items?.length && <ul>{recent.data.items.map((session) => <li key={session.session_id}>
+          <Link to={`/sessions/${session.session_id}?tz=${encodeURIComponent(zone)}`}>{session.session_title}</Link>
+        </li>)}</ul>}
+        <Link to="/sessions">Browse Session History</Link>
+      </details>
       {!dateValid && <p role="alert">Choose an end date on or after the start date.</p>}
       {query.loading && section !== "monitoring" && <p role="status">Loading study report...</p>}
       {query.error && section !== "monitoring" && <p role="alert">Could not load this report. Check the date range or connection. <button className="secondary-button" onClick={account.reload}>Retry</button></p>}
-      {section === "monitoring" && <section className="empty-state"><h2>Focus Monitoring history is unavailable</h2><p>Camera measurements stay in browser memory. This release reports saved timer, task, and planner activity.</p></section>}
+      {section === "monitoring" && <MonitoringReport filters={dateValid ? filters : null} />}
       {query.data?.study && section !== "monitoring" && <>
         <section className="content-card report-availability" aria-label="Reporting coverage">
           <h2>Reporting coverage</h2><p>{query.data.study.timed_sessions} sessions with UTC spans · {query.data.study.legacy_sessions} legacy sessions · {duration(query.data.study.unverified_focus_seconds)} unverified focus and {duration(query.data.study.unverified_elapsed_seconds)} total unverified elapsed in the starting-session cohort.</p>
-          <p>{duration(query.data.study.timed_focus_seconds)} placed in the selected time zone. Legacy study uses original browser dates. Break charts and hourly activity require UTC spans. Camera monitoring coverage is unavailable in saved reports.</p>
+          <p>{duration(query.data.study.timed_focus_seconds)} placed in the selected time zone. Legacy study uses original browser dates. Break charts and hourly activity require UTC spans. See Focus Monitoring for consented monitoring history.</p>
           {(query.data.study.unplaced_focus_seconds > 0 || query.data.study.unplaced_break_seconds > 0) && <p>Some verified time or breaks lack a reliable clock placement. Date-specific results omit those spans.</p>}
           <p>Previous period {query.data.range.previous_first} to {addCalendarDays(query.data.range.previous_before, -1)}. Calendar goal results use account-wide focus.</p>
         </section>

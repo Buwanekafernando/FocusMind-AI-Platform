@@ -6,6 +6,7 @@ from pymongo import MongoClient
 from pydantic import ValidationError
 import pytest
 
+from app import database
 from app.database import ensure_study_indexes
 from app.routers import auth, study, tasks
 from app.services import jwt_dependency
@@ -23,7 +24,7 @@ def task_database(monkeypatch):
     db = mongo[name]
     try:
         ensure_study_indexes(db)
-        for module in (auth, study, tasks, jwt_dependency):
+        for module in (auth, study, tasks, jwt_dependency, database):
             monkeypatch.setattr(module, "get_collection", db.__getitem__)
         yield db
     finally:

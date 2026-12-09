@@ -446,21 +446,27 @@ The existing configured deployment reports standalone topology. Ordinary analyti
 In a separate PowerShell window, replace the path below with that empty directory:
 
 ```powershell
-mongod --replSet focusmindPhase102 --port 27018 --bind_ip localhost --dbpath "D:\MongoDBocusmind-phase102-test"
+mongod --replSet focusmindPhase102 --port 27018 --bind_ip 127.0.0.1 --dbpath "D:\MongoDB\focusmind-phase102-test"
 ```
 
 Connect to the new port from a second window and initialize only that instance:
 
 ```powershell
-mongosh "mongodb://localhost:27018/admin"
+mongosh "mongodb://127.0.0.1:27018/admin?directConnection=true"
 ```
 
 ```javascript
-rs.initiate({ _id: "focusmindPhase102", members: [{ _id: 0, host: "localhost:27018" }] })
+rs.initiate({ _id: "focusmindPhase102", members: [{ _id: 0, host: "127.0.0.1:27018" }] })
 db.hello()
 ```
 
-Wait for `isWritablePrimary: true` and `setName: "focusmindPhase102"`. For an isolated backend process, set `MONGODB_URL=mongodb://localhost:27018/?replicaSet=focusmindPhase102` and use a fresh test database name. Run an actual transaction integration test against the disposable database before enabling sensitive writes. Keep a single-node setup local and use test data only. [MongoDB replica set initialization](https://www.mongodb.com/docs/manual/reference/method/rs.initiate/)
+If `mongosh` is unavailable, run this once from backend after starting the isolated, uninitialized process.
+
+```powershell
+.\venv\Scripts\python.exe -c 'from pymongo import MongoClient; c = MongoClient("mongodb://127.0.0.1:27018/?directConnection=true", serverSelectionTimeoutMS=5000); print(c.admin.command("replSetInitiate", {"_id": "focusmindPhase102", "members": [{"_id": 0, "host": "127.0.0.1:27018"}]}))'
+```
+
+Wait for `isWritablePrimary: true` and `setName: "focusmindPhase102"`. For an isolated backend process, set `MONGODB_URL=mongodb://127.0.0.1:27018/?replicaSet=focusmindPhase102` and use a fresh test database name. Run an actual transaction integration test against the disposable database before enabling sensitive writes. Keep a single-node setup local and use test data only. [MongoDB replica set initialization](https://www.mongodb.com/docs/manual/reference/method/rs.initiate/)
 
 ### Manual acceptance
 
@@ -468,3 +474,32 @@ Wait for `isWritablePrimary: true` and `setName: "focusmindPhase102"`. For an is
 2. Change the reporting zone and review UTC-spanned activity near midnight. Compare a period containing legacy sessions and verify that missing detailed coverage is visible. Check unknown goals and a comparison with no previous sessions.
 3. Save focus linked to a task and a plan occurrence. Complete and reopen the task, carry the plan forward, and delete a saved session. Verify totals recalculate without transferring credit to the replacement.
 4. Share or reload the report URL and check date, zone, and dimension filters. Sign in to a second account and check isolation. Verify light, dark, and system themes at desktop and mobile sizes.
+
+### Phase 10.2 monitoring history and isolated transaction testing
+
+Monitoring history requires a fresh opt-in in Settings. It is independent of live camera use and background permission. The server issues a generation when consent changes. Only observations after enablement are eligible. Revocation invalidates pending writes while existing records remain available until expiry. Delete Monitoring History revokes consent and removes saved current and legacy monitoring records. The account's ordinary study sessions remain available.
+
+The monitoring collection has an owner and session unique index, an owner and session-end reporting index and an expiry TTL index. Uploads and privacy actions coordinate through MongoDB transactions. Uploads also write a fence on the ordinary session so concurrent session deletion removes the sensitive record or causes the upload to fail. Retention is measured from session end. Shortening retention also shortens existing deadlines. Extending retention applies to future uploads. Reads exclude expired records immediately even when the TTL worker has yet to remove them.
+
+A local setup can use the isolated replica-set commands above. Run MongoDB bound to loopback with an empty directory on port 27018. Wait for primary election before starting the backend with process-local environment overrides. Use a unique development database and dedicated test accounts. This replica set has one member and is intended for local testing.
+
+```powershell
+# Run in backend with the isolated replica set already primary.
+$env:MONGODB_URL = "mongodb://127.0.0.1:27018/?replicaSet=focusmindPhase102"
+$env:DATABASE_NAME = "focusmind_phase102_dev"
+.\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Run these verification commands from another PowerShell in backend. They use disposable databases, test an actual transaction across collections, and exercise both the standalone service on port 27017 and isolated replica set on port 27018.
+
+```powershell
+$env:FOCUSMIND_TEST_REAL_MONGO = "1"
+$env:FOCUSMIND_TEST_REPLICA = "1"
+.\venv\Scripts\python.exe -m pytest -q
+```
+
+The server checks topology and verifies that transactional writes can commit before accepting optional history. A standalone server continues to serve live camera monitoring, ordinary session details and study reports. The isolated setup can be stopped independently of the existing MongoDB service.
+
+Monitoring coverage uses consented monitoring-eligible verified timer time as its denominator. Camera coverage measures fresh observations. Valid eye coverage additionally requires reliable bilateral eye classification. Closure durations end at the last valid closed observation. A warning marker records reaching the five-second threshold and does not establish audible playback. Expression duration estimates accepted sampling between nearby results and excludes known gaps, including hidden-tab deferral. Expression totals are category counts per UTC minute. Monitoring reports use the selected local date and attach events to their start date. Individual Session Analysis shows saved timer phases and available monitoring events. Sessions from before this release only display timing detail that was actually saved.
+
+Sensitive payloads remain in memory in the client and are sent separately after the ordinary study save succeeds. They are discarded on account changes, revocation, deletion and tab close. An optional upload that fails is not written to the ordinary offline queue. The browser receives no-store responses for private reports. Live monitoring measurements and warnings do not imply concentration, productivity, sleep or a medical condition.

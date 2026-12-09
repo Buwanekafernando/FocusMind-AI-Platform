@@ -6,6 +6,7 @@ from bson import ObjectId
 from pymongo.errors import AutoReconnect, DuplicateKeyError
 import pytest
 
+from app import database
 from app.routers import study
 from app.services import jwt_dependency
 from app.services.auth_service import create_access_token
@@ -105,7 +106,7 @@ class Collection:
 
 @pytest.fixture
 def storage(monkeypatch):
-    names = ["users", "study_sessions", "study_settings", "study_history_consents", "face_emotions"]
+    names = ["users", "study_sessions", "study_settings", "study_history_consents", "face_emotions", "study_monitoring_history"]
     collections = {name: Collection() for name in names}
     headers = []
     for email in ("one@example.com", "two@example.com"):
@@ -114,6 +115,7 @@ def storage(monkeypatch):
         token = create_access_token({"sub": str(identifier), "email": email})
         headers.append({"Authorization": f"Bearer {token}"})
     monkeypatch.setattr(study, "get_collection", collections.__getitem__)
+    monkeypatch.setattr(database, "get_collection", collections.__getitem__)
     monkeypatch.setattr(jwt_dependency, "get_collection", collections.__getitem__)
     return SimpleNamespace(collections=collections, alice=headers[0], bob=headers[1])
 
@@ -215,9 +217,11 @@ def test_real_mongo_indexes_and_round_trip(client, monkeypatch):
     mongo = MongoClient("mongodb://127.0.0.1:27017", serverSelectionTimeoutMS=2000)
     mongo.admin.command("ping")
     name = f"focusmind_phase7_test_{uuid4().hex}"
+    from app import database as database_module
     database = mongo[name]
     try:
         ensure_study_indexes(database)
+        monkeypatch.setattr(database_module, "get_collection", database.__getitem__)
         assert database.study_sessions.index_information()["study_owner_session"]["unique"]
         monkeypatch.setattr(study, "get_collection", database.__getitem__)
         monkeypatch.setattr(jwt_dependency, "get_collection", database.__getitem__)

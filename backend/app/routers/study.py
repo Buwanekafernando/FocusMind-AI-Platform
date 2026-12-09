@@ -9,6 +9,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 from app.database import get_collection
 from app.services.jwt_dependency import get_account
 from app.services.planner_service import session_occurrence
+from app.services.monitoring_history import delete_session_data, change_consent, current as monitoring_consent
 from app.study_models import Identifier, SessionData, SessionStatus, SettingsPatch, HistoryCategory, HistoryConsent
 
 router = APIRouter(prefix="/api/study", tags=["Study"])
@@ -127,10 +128,7 @@ def list_sessions(
 @router.delete("/sessions/{session_id}", status_code=204)
 def delete_session(session_id: Identifier, account=Depends(get_account)):
     with database_operation():
-        get_collection("study_sessions").update_one(
-            session_filter(account, session_id),
-            {"$unset": {"data": "", "verified_links": ""}},
-        )
+        delete_session_data(session_filter(account, session_id))
     return Response(status_code=204)
 
 
@@ -178,12 +176,20 @@ def update_settings(data: SettingsPatch, goal_day: date | None = None, account=D
 def list_consents(account=Depends(get_account)):
     with database_operation():
         record = get_collection("study_history_consents").find_one({"_id": account["_id"]}) or {}
-    return {category: bool(record.get(category, {}).get("granted")) for category in ("monitoring", "wellbeing")}
+    result = {category: bool(record.get(category, {}).get("granted")) for category in ("monitoring", "wellbeing")}
+    if record.get("monitoring_v2"):
+        result["monitoring"] = record["monitoring_v2"]["enabled"]
+    return result
 
 
 @router.put("/history-consents/{category}")
 def set_consent(category: HistoryCategory, data: HistoryConsent, account=Depends(get_account)):
     with database_operation():
+        if category == "monitoring" and monitoring_consent(account["_id"]):
+            if data.granted:
+                raise HTTPException(409, "Use the current monitoring history consent settings")
+            change_consent(account)
+            return list_consents(account)
         get_collection("study_history_consents").update_one(
             {"_id": account["_id"]},
             {"$set": {category: {"granted": data.granted, "updated_at": datetime.now(timezone.utc), "version": 1}}},
@@ -194,9 +200,9 @@ def set_consent(category: HistoryCategory, data: HistoryConsent, account=Depends
 
 @router.delete("/sensitive-history/{category}", status_code=204)
 def delete_sensitive_history(category: HistoryCategory, account=Depends(get_account)):
-    # The retired route stored expression observations by normalized account email.
-    set_consent(category, HistoryConsent(granted=False), account)
     if category == "monitoring":
         with database_operation():
-            get_collection("face_emotions").delete_many({"user_id": account["email"]})
+            change_consent(account, erase=True)
+    else:
+        set_consent(category, HistoryConsent(granted=False), account)
     return Response(status_code=204)

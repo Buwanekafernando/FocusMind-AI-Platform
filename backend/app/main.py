@@ -4,7 +4,7 @@ import logging
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import auth
-from app.routers import analytics, face_emotion, planner, study, tasks
+from app.routers import analytics, face_emotion, monitoring, planner, study, tasks
 from app.config import get_settings
 from app.database import connect_database, close_database, database_is_connected
 
@@ -44,6 +44,7 @@ app.include_router(face_emotion.router)
 app.include_router(study.router)
 app.include_router(planner.router)
 app.include_router(analytics.router)
+app.include_router(monitoring.router)
 app.include_router(tasks.router)
 for collection in tasks.TAXONOMIES:
     app.include_router(tasks.taxonomy_router(collection))

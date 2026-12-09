@@ -21,6 +21,7 @@ import {
 import "./App.css";
 
 const StudyAnalytics = lazy(() => import("./pages/StudyAnalytics"));
+const SessionAnalysis = lazy(() => import("./pages/SessionAnalysis"));
 const StudyPlanner = lazy(() => import("./pages/StudyPlanner"));
 
 function AuthenticatedWorkspace() {
@@ -44,6 +45,7 @@ function App() {
               <Route path="/planner" element={<Suspense fallback={<p role="status">Loading study planner...</p>}><StudyPlanner /></Suspense>} />
               <Route path="/analytics" element={<Suspense fallback={<p role="status">Loading analytics...</p>}><StudyAnalytics /></Suspense>} />
               <Route path="/sessions" element={<SessionHistory />} />
+              <Route path="/sessions/:sessionId" element={<Suspense fallback={<p role="status">Loading session analysis...</p>}><SessionAnalysis /></Suspense>} />
               <Route path="/wellbeing" element={<WellbeingCenter />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/chat" element={<Navigate to="/wellbeing" replace />} />

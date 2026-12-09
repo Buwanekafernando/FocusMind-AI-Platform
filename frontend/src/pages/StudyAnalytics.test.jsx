@@ -54,7 +54,7 @@ describe("Phase 10.1 report presentation", () => {
       url: "/api/analytics/report", params: expect.objectContaining({ subject_id: subject, tz: "UTC", first: "2026-12-07" }),
     })));
     fireEvent.click(screen.getByRole("button", { name: "Focus Monitoring" }));
-    expect(screen.getByRole("heading", { name: "Focus Monitoring history is unavailable" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Monitoring history is unavailable for this period" })).toBeVisible();
     expect(new URLSearchParams(window.location.search).get("subject_id")).toBe(subject);
     expect(new URLSearchParams(window.location.search).get("section")).toBe("monitoring");
   });

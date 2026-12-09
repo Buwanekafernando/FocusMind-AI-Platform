@@ -167,7 +167,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
               expressionProbabilities: expressionResult.probabilities ?? null,
               expressionModelStatus: "ready", expressionError: null,
             });
-            if (validated) callbacks.current.onExpressionObservation?.(validated, captureEpoch);
+            if (validated) callbacks.current.onExpressionObservation?.(validated, captureEpoch, timestamp);
           }).catch((error) => {
             if (active()) {
               smoother.reset();
