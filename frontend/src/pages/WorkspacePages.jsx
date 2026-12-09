@@ -39,7 +39,7 @@ export const Dashboard = () => {
         </section>
         <div className="dashboard-lower">
           <section className="content-card recent-activity"><div className="section-heading"><h2>Recent activity</h2><Link className="text-link" to="/sessions">View history <ArrowRight size={15} /></Link></div>
-          {study.history.length ? <ul>{study.history.slice(0, 4).map((item) => <li key={item.session_id}><span><strong>{item.session_title}</strong><small>{new Date(item.started_at).toLocaleDateString()} ? {item.subject_label || "No subject"}</small></span><span>{formatTimer(item.active_focus_seconds * 1000)} ? {item.status}</span></li>)}</ul>
+          {study.history.length ? <ul>{study.history.slice(0, 4).map((item) => <li key={item.session_id}><span><strong>{item.session_title}</strong><small>{new Date(item.started_at).toLocaleDateString()} ? {item.subject_label || "No subject"}</small></span><span>{formatTimer(calculateSessionStatistics(item).activeFocusSeconds * 1000)} ? {item.status}</span></li>)}</ul>
           : <div className="inline-empty"><CalendarDays size={25} aria-hidden="true" /><p>Finished focus sessions will appear here.</p></div>}</section>
           <aside className="content-card dashboard-planned"><h2>Plan your study</h2><p><ListTodo size={17} /> Task management is planned</p><p><ChartNoAxesColumnIncreasing size={17} /> Reporting is planned</p><Link className="text-link" to="/wellbeing">Well-being Center <ArrowRight size={15} /></Link></aside>
         </div>
@@ -87,7 +87,11 @@ export const SessionHistory = () => {
         <section className="content-card">
           <div className="history-filters"><label>Subject <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter by subject" /></label><label>Status <select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All</option>{[...new Set(study.history.map((item) => item.status))].map((item) => <option key={item}>{item}</option>)}</select></label><label>Date <input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label><button className="secondary-button" onClick={() => clearDialog.current.showModal()}>Clear history</button></div>
           <div className="history-table-scroll"><table className="history-table"><thead><tr><th>Session</th><th>Date</th><th>Duration</th><th>Status</th><th>Subject</th></tr></thead><tbody>
-          {items.map((record) => { const stats = calculateSessionStatistics(record); return <tr key={record.session_id}><td><details><summary>{record.session_title}</summary><div className="history-detail"><p>Break {format(stats.breakSeconds)} ? Paused {format(stats.pausedSeconds)}</p><p>Unverified focus {format(stats.unverifiedFocusSeconds)} ? Cycles {stats.completedFocusCycles}</p><p>Monitoring coverage {record.camera_enabled ? (stats.monitoringCoveragePercent?.toFixed(1) ?? "0") + "%" : "Unavailable"}</p>{record.camera_enabled && <p>Eye-closure events {stats.drowsinessEventCount}</p>}</div></details></td><td>{new Date(record.started_at).toLocaleDateString()}</td><td>{format(stats.activeFocusSeconds)}</td><td><span className="session-state">{record.status}</span></td><td>{record.subject_label || "?"}</td></tr>; })}
+          {items.map((record) => { const stats = calculateSessionStatistics(record); return <tr key={record.session_id}><td><details><summary>{record.session_title}</summary><div className="history-detail"><p>Break {format(stats.breakSeconds)} ? Paused {format(stats.pausedSeconds)}</p><p>Unverified focus {format(stats.unverifiedFocusSeconds)} ? Cycles {stats.completedFocusCycles}</p>{record.camera_enabled && <>
+            <p>Camera observation coverage {stats.monitoringCoveragePercent == null ? "Unavailable" : `${stats.monitoringCoveragePercent.toFixed(1)}%`} ? Valid eye-monitoring coverage {stats.eyeMonitoringCoveragePercent == null ? "Unavailable" : `${stats.eyeMonitoringCoveragePercent.toFixed(1)}%`}</p>
+            <p>Eligible focus {format(stats.monitoringEligibleSeconds)} ? Camera observations {format(stats.validMonitoringSeconds)} ? Valid eye monitoring {format(stats.validEyeMonitoringSeconds)}</p>
+            <p>Face present {format(stats.facePresentSeconds)} ? Monitoring interruptions {format(stats.monitoringInterruptedSeconds)} ? Eye-closure events {stats.drowsinessEventCount}</p>
+          </>}</div></details></td><td>{new Date(record.started_at).toLocaleDateString()}</td><td>{format(stats.activeFocusSeconds)}</td><td><span className="session-state">{record.status}</span></td><td>{record.subject_label || "?"}</td></tr>; })}
           {!items.length && <tr><td colSpan="5">No sessions match these filters.</td></tr>}
           </tbody></table></div>
         </section>}
@@ -101,7 +105,7 @@ export const Settings = () => (
         <PageHeading title="Settings" description="Manage your workspace, reminders, and audio." />
         <div className="summary-grid"><section className="content-card"><h2>Appearance</h2><ThemeControl /></section>
         <section className="content-card"><h2>Account</h2><p>Use the account menu to sign out. Profile editing is planned.</p></section>
-        <section className="content-card"><h2>Focus and camera</h2><p>Choose presets, set up calibration, and grant camera permission per focus interval.</p><Link className="text-link" to="/focus">Open Focus Workspace</Link></section>
+        <section className="content-card"><h2>Focus and camera</h2><p>Choose presets, set up calibration, and grant camera permission for a study session.</p><Link className="text-link" to="/focus">Open Focus Workspace</Link></section>
         <section className="content-card"><h2>Privacy</h2><p>Facial processing stays in this browser. Session history and reminder preferences are temporary.</p></section></div>
         <NotificationPreferences />
     </div>

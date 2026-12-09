@@ -174,17 +174,59 @@ describe("Phase 6 session configuration and controller", () => {
     expect(Number.isFinite(calculateSessionStatistics(controller.snapshot().record).plannedCompletionPercent)).toBe(false);
   });
 
-  it("calculates safe session ratios and clamps monitoring to active focus time", () => {
-    const record = createStudySessionRecord({ ...DEFAULT_SESSION_CONFIG, mode: "custom" }, { id: "test", createdAt: 0, startedAt: 0 });
-    expect(calculateSessionStatistics(record).monitoringCoveragePercent).toBeNull();
+  it("separates camera and eye coverage across capture runs and focus intervals", () => {
     const f = fixture();
-    f.controller.start({ ...DEFAULT_SESSION_CONFIG, mode: "stopwatch" });
-    f.advance(2000);
-    f.controller.recordMonitoringObservation({ status: "face-detected", quality: "usable", landmarks: {} }, { cameraConsented: true });
-    f.advance(1000);
-    f.controller.recordMonitoringObservation({ status: "face-detected", quality: "usable", landmarks: {} }, { cameraConsented: true });
-    const snapshot = f.controller.snapshot();
-    expect(snapshot.record.valid_monitoring_seconds).toBeLessThanOrEqual(snapshot.record.active_focus_seconds);
-    expect(snapshot.summary.plannedCompletionPercent).toBeNull();
+    const c = f.controller;
+    c.start({ ...DEFAULT_SESSION_CONFIG, mode: "stopwatch" });
+    c.setMonitoringExpected(true);
+    const face = { status: "face-detected", quality: "usable", eyePoseUsable: true };
+    const observe = (result = face, eyeUsable = true, frameAt = f.time().mono) =>
+      c.recordMonitoringObservation(result, { frameAt, frameAgeMs: 0, eyeUsable, epoch: c.cameraConsentEpoch });
+    observe();
+    f.advance(500);
+    observe();
+    expect(observe()).toBe(false);
+    c.pause();
+    f.advance(3000);
+    c.resume();
+    expect(observe(face, true, 500)).toBe(false);
+    observe({ status: "no-face" }, false);
+    f.advance(400);
+    observe({ status: "no-face" }, false);
+    c.takeBreak();
+    f.advance(4000);
+    c.skipBreak();
+    c.continueNext();
+    observe();
+    f.advance(500);
+    observe();
+    c.recordExpressionObservation("neutral");
+    c.clearMonitoringContinuity();
+    f.advance(400);
+    observe();
+    f.advance(500);
+    observe();
+    c.suspend();
+    f.advance(8000);
+    expect(observe(face, true, f.time().mono - 50)).toBe(false);
+    c.endEarly();
+    const { summary, record } = c.snapshot();
+    expect(record.focus_intervals).toHaveLength(2);
+    expect(summary.validEyeMonitoringSeconds).toBeCloseTo(1.5);
+    expect(summary.facePresentSeconds).toBeCloseTo(1.5);
+    expect(summary.validMonitoringSeconds).toBeCloseTo(1.9);
+    expect(summary.monitoringEligibleSeconds).toBeCloseTo(2.3);
+    expect(summary.monitoringInterruptedSeconds).toBeCloseTo(0.4);
+    expect(summary.unverifiedFocusSeconds).toBeCloseTo(8);
+    expect(summary.expressionObservationCount).toBe(1);
+    expect(summary.eyeMonitoringCoveragePercent).toBeLessThan(summary.monitoringCoveragePercent);
+    expect(calculateSessionStatistics(record)).toEqual(summary);
+    c.start({ mode: "stopwatch" });
+    expect(c.snapshot().summary).toMatchObject({ validMonitoringSeconds: 0, monitoringEligibleSeconds: 0, expressionObservationCount: 0 });
+  });
+
+  it("returns unavailable coverage ratios when there is no eligible time", () => {
+    const record = createStudySessionRecord({ ...DEFAULT_SESSION_CONFIG, mode: "stopwatch" }, { id: "test", createdAt: 0, startedAt: 0 });
+    expect(calculateSessionStatistics(record)).toMatchObject({ plannedCompletionPercent: null, monitoringCoveragePercent: null, eyeMonitoringCoveragePercent: null });
   });
 });

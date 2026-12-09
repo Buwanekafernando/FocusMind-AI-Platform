@@ -3,6 +3,7 @@ import { MONITORING_THRESHOLDS } from "../config/monitoringConfig";
 
 export default function useCamera({ enabled, videoRef, onStream, onUnavailable, onStopped, restartKey = 0, allowHidden = false } = {}) {
   const generationRef = useRef(0);
+  const pendingAcquisition = useRef(Promise.resolve());
   const streamRef = useRef(null);
   const [status, setStatus] = useState("inactive");
   const hiddenAllowed = useRef(allowHidden);
@@ -35,7 +36,7 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
       onUnavailable?.("disconnected", "Camera disconnected. You can continue studying without monitoring.");
     };
     const start = async () => {
-      if (document.visibilityState === "hidden") return;
+      if (disposed || generation !== generationRef.current || (document.visibilityState === "hidden" && !hiddenAllowed.current)) return;
       if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
         onUnavailable?.("unavailable", "Camera access requires HTTPS or localhost."); return;
       }
@@ -50,10 +51,10 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
         }
         streamRef.current = stream;
         const video = videoElement;
-        if (!video) { stream.getTracks().forEach((track) => track.stop()); return; }
+        if (!video) { stop(); return; }
         video.srcObject = stream;
         stream.getTracks().forEach((track) => track.addEventListener("ended", onTrackEnded, { once: true }));
-        await video.play().catch(() => {});
+        void video.play()?.catch(() => {});
         if (disposed || generation !== generationRef.current) return;
         setStatus("active");
         onStream?.(stream);
@@ -70,7 +71,7 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", stop);
     document.addEventListener("freeze", stop);
-    start();
+    pendingAcquisition.current = pendingAcquisition.current.then(start);
     return () => {
       disposed = true;
       generationRef.current += 1;

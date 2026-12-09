@@ -16,18 +16,17 @@ const initial = {
 };
 const noExpression = { expression: null, expressionConfidence: null, expressionProbabilities: null };
 
-export default function useFaceMonitoring({ sessionId, sessionActive, cameraConsent, backgroundConsent = false, onMonitoringState, onExpressionObservation, onLandmarkObservation, onResumeRequired }) {
+export default function useFaceMonitoring({ sessionId, sessionActive, cameraConsent, captureEpoch, backgroundConsent = false, onExpressionObservation, onLandmarkObservation, onResumeRequired }) {
   const videoRef = useRef(null);
   const backgroundAllowed = useRef(backgroundConsent);
   useEffect(() => { backgroundAllowed.current = backgroundConsent; }, [backgroundConsent]);
   const dispose = useRef(null);
   const [previewStream, setPreviewStream] = useState(null);
   const [state, setState] = useState(initial);
-  const [retryVersion, setRetryVersion] = useState(0);
   const callbacks = useRef({});
   useEffect(() => {
-    callbacks.current = { onMonitoringState, onExpressionObservation, onLandmarkObservation, onResumeRequired };
-  }, [onMonitoringState, onExpressionObservation, onLandmarkObservation, onResumeRequired]);
+    callbacks.current = { onExpressionObservation, onLandmarkObservation, onResumeRequired };
+  }, [onExpressionObservation, onLandmarkObservation, onResumeRequired]);
   const update = useCallback((fields) => setState((current) => ({ ...current, ...fields })), []);
   const enabled = Boolean(sessionId && sessionActive && cameraConsent);
 
@@ -55,7 +54,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
     const videoTrack = stream.getVideoTracks?.()[0];
     let waitingSince = performance.now();
     const active = () => !signal.aborted && stream.active && (document.visibilityState !== "hidden" || backgroundAllowed.current);
-    const reportEye = (result, metadata) => callbacks.current.onLandmarkObservation?.(result, metadata);
+    const reportEye = (result, metadata) => callbacks.current.onLandmarkObservation?.(result, metadata && { ...metadata, epoch: captureEpoch });
 
     dispose.current = () => {
       controller.abort();
@@ -77,7 +76,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
     }).catch((error) => {
       if (!active()) return;
       reportEye({ status: "model-unavailable", timestamp: Date.now(), faceCount: 0 });
-      update({ eyeModelStatus: "failed", monitoringStatus: "unavailable", qualityStatus: "model-unavailable", eyeError: error.message });
+      callbacks.current.onResumeRequired?.("model-unavailable", error.message);
     });
 
     void createExpressionWorker({ signal }).then((worker) => {
@@ -126,7 +125,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
       const observation = frameAgeMs >= config.maximumObservationGapMs
         ? { ...result, status: "stale-observation", quality: "stale-observation", landmarks: null }
         : result;
-      reportEye(observation, { inferenceDurationMs, frameAgeMs, observationGapMs: gap });
+      reportEye(observation, { inferenceDurationMs, frameAgeMs, observationGapMs: gap, frameAt: frame.at });
       const usable = observation.status === "face-detected" && observation.quality === "usable" && observation.eyePoseUsable;
       if (!usable) {
         expressionGeneration += 1;
@@ -142,7 +141,6 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
           inferenceDurationMs, frameAgeMs, frameSource: frame.source,
           expression: usable ? smoother.getCurrent(timestamp) : null,
         });
-        callbacks.current.onMonitoringState?.(observation.status, timestamp);
       }
 
       // Reserve the existing eye cadence budget. A slow expression run backs off;
@@ -169,7 +167,7 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
               expressionProbabilities: expressionResult.probabilities ?? null,
               expressionModelStatus: "ready", expressionError: null,
             });
-            if (validated) callbacks.current.onExpressionObservation?.(validated);
+            if (validated) callbacks.current.onExpressionObservation?.(validated, captureEpoch);
           }).catch((error) => {
             if (active()) {
               smoother.reset();
@@ -225,28 +223,27 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
     videoTrack?.addEventListener("mute", interruptFrames);
     if (document.visibilityState === "hidden") switchSource();
     timer = window.setTimeout(loop, 0);
-  }, [update]);
+  }, [captureEpoch, update]);
 
   const stopProcessing = useCallback(() => {
     dispose.current?.();
     dispose.current = null;
     callbacks.current.onLandmarkObservation?.({ status: "inactive", faceCount: 0, timestamp: Date.now() });
-    callbacks.current.onMonitoringState?.("paused", Date.now());
     setPreviewStream(null);
     setState(initial);
   }, []);
   const handleUnavailable = useCallback((status, message) => {
     stopProcessing();
-    update({ monitoringStatus: status === "resume-required" ? "paused" : "unavailable", qualityStatus: "unavailable", error: message });
-  }, [stopProcessing, update]);
-  const camera = useCamera({ enabled, videoRef, onStream: handleStream, onUnavailable: handleUnavailable, onStopped: stopProcessing, restartKey: retryVersion, allowHidden: backgroundConsent });
+    callbacks.current.onResumeRequired?.(status, message);
+  }, [stopProcessing]);
+  const camera = useCamera({ enabled, videoRef, onStream: handleStream, onUnavailable: handleUnavailable, onStopped: stopProcessing, restartKey: captureEpoch, allowHidden: backgroundConsent });
   useEffect(() => {
     if (!enabled) return undefined;
     const visibility = () => {
-      if (document.visibilityState === "hidden" && !backgroundAllowed.current) callbacks.current.onResumeRequired?.();
+      if (document.visibilityState === "hidden" && !backgroundAllowed.current) callbacks.current.onResumeRequired?.("resume-required");
     };
     document.addEventListener("visibilitychange", visibility);
-    const suspend = () => callbacks.current.onResumeRequired?.();
+    const suspend = () => callbacks.current.onResumeRequired?.("resume-required");
     window.addEventListener("pagehide", suspend);
     document.addEventListener("freeze", suspend);
     return () => {
@@ -256,6 +253,5 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
     };
   }, [enabled]);
 
-  const retry = useCallback(() => setRetryVersion((version) => version + 1), []);
-  return { ...state, cameraStatus: camera.status, videoRef, previewStream: enabled ? previewStream : null, retry, stop: camera.stop, enabled };
+  return { ...state, cameraStatus: camera.status, videoRef, previewStream: enabled ? previewStream : null, stop: camera.stop, enabled };
 }

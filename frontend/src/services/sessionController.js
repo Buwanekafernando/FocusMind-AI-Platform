@@ -1,3 +1,4 @@
+import { DROWSINESS_CONFIG } from "../config/drowsinessConfig";
 import { DEFAULT_SESSION_CONFIG, validateSessionConfig } from "../config/timerPresets";
 
 export const SESSION_PHASES = Object.freeze(["READY", "FOCUS_ACTIVE", "FOCUS_PAUSED", "BREAK_ACTIVE", "BREAK_PAUSED", "AWAITING_NEXT_INTERVAL", "COMPLETED", "CANCELLED"]);
@@ -44,7 +45,7 @@ export function createStudySessionRecord(config, { id, createdAt, startedAt }) {
     break_seconds: 0, interrupted_seconds: 0, unverified_focus_seconds: 0, unverified_elapsed_seconds: 0, elapsed_session_seconds: 0,
     planned_focus_cycles: config.mode === "stopwatch" ? null : config.focusCycles,
     completed_focus_cycles: 0, camera_enabled: false,
-    monitored_seconds: 0, valid_monitoring_seconds: 0, face_present_seconds: 0,
+    monitoring_eligible_seconds: 0, valid_monitoring_seconds: 0, valid_eye_monitoring_seconds: 0, face_present_seconds: 0,
     drowsiness_event_count: 0, incorrect_alert_count: 0,
     expression_observation_summary: {}, focus_intervals: [], break_intervals: [], daily_active_seconds: {},
   };
@@ -53,22 +54,32 @@ export function createStudySessionRecord(config, { id, createdAt, startedAt }) {
 export function calculateSessionStatistics(record) {
   if (!record) return null;
   const active = Math.max(0, Number(record.active_focus_seconds) || 0);
-  const valid = Math.min(active, Math.max(0, Number(record.valid_monitoring_seconds) || 0));
-  const monitored = Math.min(active, Math.max(0, Number(record.monitored_seconds) || 0));
+  const unverified = Math.min(active, Math.max(0, Number(record.unverified_focus_seconds) || 0));
+  const eligible = Math.min(active - unverified, Math.max(0, Number(record.monitoring_eligible_seconds) || 0));
+  const valid = Math.min(eligible, Math.max(0, Number(record.valid_monitoring_seconds) || 0));
   const face = Math.min(valid, Math.max(0, Number(record.face_present_seconds) || 0));
+  const validEye = Math.min(face, Math.max(0, Number(record.valid_eye_monitoring_seconds) || 0));
+  const coverage = (duration) => eligible > 0 ? duration / eligible * 100 : null;
   const planned = record.planned_focus_seconds;
   return {
     plannedFocusSeconds: planned,
     activeFocusSeconds: active,
-    unverifiedFocusSeconds: Math.max(0, Number(record.unverified_focus_seconds) || 0),
+    unverifiedFocusSeconds: unverified,
     breakSeconds: Math.max(0, Number(record.break_seconds) || 0),
     pausedSeconds: Math.max(0, Number(record.paused_seconds) || 0),
     elapsedSessionSeconds: Math.max(0, Number(record.elapsed_session_seconds) || 0),
     completedFocusCycles: Math.max(0, Number(record.completed_focus_cycles) || 0),
-    monitoringCoveragePercent: active > 0 ? Math.min(100, valid / active * 100) : null,
+    monitoringCoveragePercent: coverage(valid),
+    eyeMonitoringCoveragePercent: coverage(validEye),
+    monitoringEligibleSeconds: eligible,
+    monitoringInterruptedSeconds: Math.max(0, eligible - valid),
+    cameraFreeFocusSeconds: Math.max(0, active - unverified - eligible),
+    facePresentSeconds: face,
+    validEyeMonitoringSeconds: validEye,
+    expressionObservationCount: Object.values(record.expression_observation_summary ?? {}).reduce((total, count) => total + count, 0),
     facePresencePercent: valid > 0 ? Math.min(100, face / valid * 100) : null,
     plannedCompletionPercent: Number.isFinite(planned) && planned > 0 ? Math.min(100, active / planned * 100) : null,
-    monitoredSeconds: monitored, validMonitoringSeconds: valid,
+    validMonitoringSeconds: valid,
     drowsinessEventCount: record.camera_enabled ? Math.max(0, record.drowsiness_event_count) : null,
   };
 }
@@ -99,8 +110,9 @@ export class StudySessionController {
     this.eventSequence = 0;
     this.events = [];
     this.completedIds = new Set();
-    this.lastObservationMono = null;
+    this.clearMonitoringContinuity();
     this.cameraConsentEpoch = 0;
+    this.monitoringExpected = false;
     return this.snapshot();
   }
 
@@ -123,7 +135,7 @@ export class StudySessionController {
     this.remainingMs = this.config.mode === "stopwatch" ? null : this.config.focusSeconds * 1000;
     this.elapsedIntervalMs = 0; this.currentInterval = null; this.currentBreak = null;
     this.pendingNext = null; this.pauseStartedMono = null; this.breakKind = null;
-    this.lastObservationMono = null; this.completedIds.clear();
+    this.clearMonitoringContinuity(); this.monitoringExpected = false; this.completedIds.clear();
     this.emit("SESSION_STARTED", wall, { mode: this.config.mode });
     this.#startFocus(mono, wall);
     return true;
@@ -141,7 +153,12 @@ export class StudySessionController {
   }
 
   tick() {
-    if (!this.record || !["FOCUS_ACTIVE", "FOCUS_PAUSED", "BREAK_ACTIVE", "BREAK_PAUSED"].includes(this.phase)) return this.snapshot();
+    this.#reconcile();
+    return this.snapshot();
+  }
+
+  #reconcile() {
+    if (!this.record || !["FOCUS_ACTIVE", "FOCUS_PAUSED", "BREAK_ACTIVE", "BREAK_PAUSED"].includes(this.phase)) return;
     const mono = this.clock.monoNow();
     const wall = this.clock.wallNow();
     const monoDelta = Math.max(0, mono - this.lastMono);
@@ -176,7 +193,6 @@ export class StudySessionController {
     this.#advance(remainingDelta, wall, uncertain);
     this.lastMono = mono; this.lastWall = wall;
     if (this.phase !== "COMPLETED") this.#updateElapsed(mono);
-    return this.snapshot();
   }
 
   pause() {
@@ -186,6 +202,7 @@ export class StudySessionController {
     const mono = this.clock.monoNow(); const wall = this.clock.wallNow();
     this.phase = this.phase === "FOCUS_ACTIVE" ? "FOCUS_PAUSED" : "BREAK_PAUSED";
     this.cameraConsentEpoch += 1;
+    this.clearMonitoringContinuity();
     this.pauseStartedMono = mono; this.lastMono = mono; this.lastWall = wall;
     this.emit("SESSION_PAUSED", wall, { reason: "user" });
     return true;
@@ -251,34 +268,60 @@ export class StudySessionController {
     return this.#finish("cancelled");
   }
 
-  recordMonitoringObservation(result, { cameraConsented = false } = {}) {
-    if (this.phase !== "FOCUS_ACTIVE" || !cameraConsented || !this.record) { this.lastObservationMono = null; return false; }
-    const mono = this.clock.monoNow();
-    const gap = this.lastObservationMono === null ? 0 : mono - this.lastObservationMono;
-    const intervalMs = gap > 0 && gap <= 1000 ? gap : 0;
-    this.lastObservationMono = mono;
-    this.record.camera_enabled = true;
-    if (intervalMs > 0) {
-      this.record.monitored_seconds += intervalMs / 1000;
-      if (result?.status === "face-detected" && result.quality === "usable" && result.landmarks) {
-        this.record.valid_monitoring_seconds += intervalMs / 1000;
-        this.record.face_present_seconds += intervalMs / 1000;
-      }
-      this.#clampMonitoring();
+  setMonitoringExpected(expected) {
+    if (this.monitoringExpected === expected) return;
+    this.#reconcile();
+    this.monitoringExpected = expected;
+    this.clearMonitoringContinuity();
+    if (expected && this.phase === "FOCUS_ACTIVE" && this.record) this.record.camera_enabled = true;
+  }
+
+  recordMonitoringObservation(result, { frameAt, frameAgeMs, eyeUsable = false, epoch } = {}) {
+    if (!this.monitoringExpected || this.phase !== "FOCUS_ACTIVE" || epoch !== this.cameraConsentEpoch) return false;
+    const interval = this.currentInterval;
+    this.#reconcile();
+    if (interval !== this.currentInterval || this.phase !== "FOCUS_ACTIVE") return false;
+    const maxGap = DROWSINESS_CONFIG.maximumObservationGapMs;
+    const face = result?.status === "face-detected" && result.quality === "usable";
+    const scene = face || ["no-face", "multiple-faces"].includes(result?.status);
+    const now = this.clock.monoNow();
+    if (!Number.isFinite(frameAt) || !Number.isFinite(frameAgeMs) || frameAgeMs < 0
+      || frameAt < this.monitoringFloor || frameAt > now || now - frameAt >= maxGap || frameAgeMs >= maxGap) {
+      this.lastObservation = null;
+      return false;
     }
+    if (frameAt <= this.lastSeenFrameAt) return false;
+    this.lastSeenFrameAt = frameAt;
+    if (!scene) {
+      this.lastObservation = null;
+      return false;
+    }
+    const previous = this.lastObservation;
+    const eligible = this.record.monitoring_eligible_seconds;
+    this.lastObservation = { at: frameAt, eligible, face, eye: face && eyeUsable };
+    if (!previous || frameAt - previous.at >= maxGap) return true;
+    const seconds = Math.min((frameAt - previous.at) / 1000, Math.max(0, eligible - previous.eligible));
+    this.record.valid_monitoring_seconds += seconds;
+    if (face && previous.face) this.record.face_present_seconds += seconds;
+    if (face && eyeUsable && previous.eye) this.record.valid_eye_monitoring_seconds += seconds;
     return true;
   }
 
-  recordExpressionObservation(expression) {
-    if (this.phase !== "FOCUS_ACTIVE" || !this.record || !expression) return false;
+  recordExpressionObservation(expression, epoch = this.cameraConsentEpoch) {
+    this.#reconcile();
+    if (!this.monitoringExpected || epoch !== this.cameraConsentEpoch || this.phase !== "FOCUS_ACTIVE" || !this.record || !expression) return false;
     const label = String(typeof expression === "string" ? expression : expression.expression ?? "");
     if (!label || label.length > 32) return false;
     this.record.expression_observation_summary[label] = (this.record.expression_observation_summary[label] ?? 0) + 1;
     return true;
   }
 
-  recordDrowsinessEvent() { if (!this.record || this.phase !== "FOCUS_ACTIVE") return false; this.record.camera_enabled = true; this.record.drowsiness_event_count += 1; return true; }
-  clearMonitoringContinuity() { this.lastObservationMono = null; }
+  recordDrowsinessEvent(epoch = this.cameraConsentEpoch) { this.#reconcile(); if (!this.monitoringExpected || !this.record || this.phase !== "FOCUS_ACTIVE" || epoch !== this.cameraConsentEpoch) return false; this.record.camera_enabled = true; this.record.drowsiness_event_count += 1; return true; }
+  clearMonitoringContinuity() {
+    this.lastObservation = null;
+    this.monitoringFloor = this.clock.monoNow();
+    this.lastSeenFrameAt = -Infinity;
+  }
 
   recordIncorrectAlert() { if (!this.record || this.phase !== "FOCUS_ACTIVE") return false; this.record.incorrect_alert_count += 1; return true; }
 
@@ -303,8 +346,13 @@ export class StudySessionController {
       this.record.active_focus_seconds += counted / 1000;
       this.elapsedIntervalMs += counted;
       if (this.currentInterval) this.currentInterval.active_ms += counted;
-      if (uncertain) this.record.unverified_focus_seconds += counted / 1000;
-      else addDailyDuration(this.record, counted, this.lastWall ?? wall - counted, wall);
+      if (uncertain) {
+        this.record.unverified_focus_seconds += counted / 1000;
+        this.clearMonitoringContinuity();
+      } else {
+        addDailyDuration(this.record, counted, this.lastWall ?? wall - counted, wall);
+        if (this.monitoringExpected) this.record.monitoring_eligible_seconds += counted / 1000;
+      }
       if (this.remainingMs !== null) this.remainingMs = Math.max(0, this.remainingMs - delta);
       if (counted < delta) this.record.interrupted_seconds += (delta - counted) / 1000;
     } else if (this.phase === "BREAK_ACTIVE") {
@@ -318,23 +366,14 @@ export class StudySessionController {
       this.record.paused_seconds += delta / 1000;
       this.elapsedIntervalMs += delta;
     }
-    this.#clampMonitoring();
     this.#updateElapsed(this.clock.monoNow());
   }
 
   #updateElapsed(mono) { if (this.record && this.startedMono !== null) this.record.elapsed_session_seconds = Math.max(0, (mono - this.startedMono + this.clockSuspensionMs) / 1000); }
-  #clampMonitoring() {
-    if (!this.record) return;
-    const active = Math.max(0, this.record.active_focus_seconds);
-    this.record.monitored_seconds = Math.min(active, Math.max(0, this.record.monitored_seconds));
-    this.record.valid_monitoring_seconds = Math.min(active, Math.max(0, this.record.valid_monitoring_seconds), this.record.monitored_seconds);
-    this.record.face_present_seconds = Math.min(this.record.valid_monitoring_seconds, Math.max(0, this.record.face_present_seconds));
-  }
-
   #startFocus(mono, wall, continuing = false) {
     this.phase = "FOCUS_ACTIVE";
     this.lastMono = mono; this.lastWall = wall; this.elapsedIntervalMs = 0;
-    this.lastObservationMono = null;
+    this.clearMonitoringContinuity();
     if (!continuing) {
       if (this.config.mode !== "stopwatch") this.remainingMs = this.config.focusSeconds * 1000;
       const id = makeId("focus", wall);
@@ -359,7 +398,7 @@ export class StudySessionController {
     if (this.record.completed_focus_cycles >= this.config.focusCycles) { this.#finish("completed", wall); return; }
     const kind = this.record.completed_focus_cycles % this.config.longBreakEvery === 0 ? "long" : "short";
     this.pendingNext = { kind: "scheduled-break", breakKind: kind };
-    this.phase = "AWAITING_NEXT_INTERVAL"; this.remainingMs = null; this.lastObservationMono = null;
+    this.phase = "AWAITING_NEXT_INTERVAL"; this.remainingMs = null; this.clearMonitoringContinuity();
     this.cameraConsentEpoch += 1;
     if (autoAdvance && this.config.autoBreakStart) this.#startBreak(kind, false, mono, wall);
   }
@@ -371,7 +410,7 @@ export class StudySessionController {
     this.elapsedIntervalMs = 0; this.lastMono = mono; this.lastWall = wall;
     this.currentBreak = { interval_id: makeId("break", wall), kind, started_at: wall, ended_at: null, planned_seconds: duration, actual_seconds: 0, actual_ms: 0, status: "active", manual };
     this.record.break_intervals.push(this.currentBreak);
-    this.lastObservationMono = null;
+    this.clearMonitoringContinuity();
     this.emit("BREAK_STARTED", wall, { kind, manual });
     return true;
   }
@@ -407,7 +446,7 @@ export class StudySessionController {
     this.#updateElapsed(this.clock.monoNow());
     this.phase = status === "cancelled" ? "CANCELLED" : "COMPLETED";
     this.remainingMs = null; this.currentInterval = null; this.currentBreak = null; this.pendingNext = null;
-    this.lastObservationMono = null;
+    this.clearMonitoringContinuity();
     this.emit(status === "cancelled" ? "SESSION_CANCELLED" : "SESSION_COMPLETED", wall, { status });
     return true;
   }

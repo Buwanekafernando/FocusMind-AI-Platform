@@ -12,43 +12,27 @@ import { DEFAULT_SESSION_CONFIG, TIMER_PRESETS, validateSessionConfig } from "..
 
 const displayTime = formatTimer;
 
-function SessionSummary({ summary, cameraUsed }) {
-  if (!summary) return null;
-  return <section className="content-card session-summary" aria-labelledby="session-summary-title">
-    <h2 id="session-summary-title">Session summary</h2>
-    <dl className="monitoring-stats">
-      <div><dt>Session duration</dt><dd>{displayTime(summary.activeMs)}</dd></div>
-      <div><dt>Valid monitored time</dt><dd>{displayTime(summary.monitoredMs)}</dd></div>
-      <div><dt>Monitoring coverage</dt><dd>{summary.monitoringCoveragePercent.toFixed(1)}%</dd></div>
-      <div><dt>Face-present share of monitored time</dt><dd>{summary.monitoredMs ? `${summary.facePresencePercent.toFixed(1)}%` : "Unavailable"}</dd></div>
-      <div><dt>Valid expression observations</dt><dd>{summary.validExpressionObservations}</dd></div>
-      <div><dt>Unmonitored duration</dt><dd>{displayTime(summary.unmonitoredMs)}</dd></div>
-    </dl>
-    {summary.drowsiness && <><h3>Eye monitoring summary</h3><dl className="monitoring-stats">
-      <div><dt>Valid eye monitoring</dt><dd>{displayTime(summary.drowsiness.validEyeMonitoringDurationMs)}</dd></div>
-      <div><dt>Unavailable eye monitoring</dt><dd>{displayTime(summary.drowsiness.unavailableMonitoringDurationMs)}</dd></div>
-      <div><dt>Prolonged eye closures</dt><dd>{summary.drowsiness.prolongedClosureEvents}</dd></div>
-      <div><dt>Audible alerts</dt><dd>{summary.drowsiness.audibleAlerts}</dd></div>
-      <div><dt>Repeated-event count</dt><dd>{summary.drowsiness.repeatedDrowsinessEvents}</dd></div>
-      <div><dt>Maximum validated closure</dt><dd>{displayTime(summary.drowsiness.maximumClosureMs)}</dd></div>
-      <div><dt>Calibration</dt><dd>{summary.drowsiness.calibrationStatus}</dd></div>
-    </dl><p>Eye monitoring limitations: {summary.drowsiness.eyeMonitoringLimitations ?? "No additional limitations recorded."}</p></>}
-    {!cameraUsed && <p>Facial expression statistics are unavailable because this was a camera-free session.</p>}
-    {cameraUsed && summary.validExpressionObservations > 0 && <ul className="expression-distribution">
-      {Object.entries(summary.expressions).map(([label, percent]) => <li key={label}>{label}: {percent.toFixed(1)}%</li>)}
-    </ul>}
-    {cameraUsed && !summary.validExpressionObservations && <p>No reliable expression observations were recorded.</p>}
-    <p>Expressions are model estimates, not definitive emotional or mental health assessments. Face presence is not a focus score.</p>
-  </section>;
+const coverage = (value) => value == null ? "Unavailable" : `${value.toFixed(1)}%`;
+
+function SessionMetrics({ stats }) {
+  return <>
+    <div><dt>Session active focus</dt><dd>{displayTime(stats.activeFocusSeconds * 1000)}</dd></div>
+    <div><dt>Monitoring-eligible focus</dt><dd>{displayTime(stats.monitoringEligibleSeconds * 1000)}</dd></div>
+    <div><dt>Valid camera observation time</dt><dd>{displayTime(stats.validMonitoringSeconds * 1000)}</dd></div>
+    <div><dt>Face-present time</dt><dd>{displayTime(stats.facePresentSeconds * 1000)}</dd></div>
+    <div><dt>Valid eye-monitoring time</dt><dd>{displayTime(stats.validEyeMonitoringSeconds * 1000)}</dd></div>
+    <div><dt>Monitoring interruptions</dt><dd>{displayTime(stats.monitoringInterruptedSeconds * 1000)}</dd></div>
+    <div><dt>Expression observations</dt><dd>{stats.expressionObservationCount}</dd></div>
+  </>;
 }
 
 export default function CameraEmotion() {
   const recommendations = useNotifications();
   const study = useStudySession();
-  const { phase, active, session, cameraConsent, cameraAuthorized, cameraSuspended, backgroundConsent,
+  const { phase, active, session, cameraConsent, cameraAuthorized, cameraSuspended, backgroundConsent, failure, status, resumeCamera,
     setBackgroundConsent, grantCameraConsent, monitoring, monitoringActive, previewStream,
     drowsiness, calibration, audio, currentAlert, alarmDismissed, showLandmarkOverlay, setShowLandmarkOverlay,
-    sessionStats, summary, cameraWasUsed, begin, pauseSession, resumeSession, end, metrics } = useMonitoring();
+    begin, pauseSession, resumeSession, end } = useMonitoring();
   const [focusMode, setFocusMode] = useState(false);
   const [timerConfig, setTimerConfig] = useState({ ...DEFAULT_SESSION_CONFIG });
   const videoRef = useRef(null);
@@ -61,12 +45,14 @@ export default function CameraEmotion() {
   }, [previewStream, cameraConsent]);
   const breakPhase = phase.startsWith("BREAK");
   const stopwatchMode = study.snapshot.config?.mode === "stopwatch" && !breakPhase;
-  const elapsed = active ? study.snapshot.currentIntervalElapsedMs : (study.snapshot.record?.active_focus_seconds ?? 0) * 1000;
+  const intervalElapsed = study.snapshot.currentIntervalElapsedMs;
+  const stats = study.snapshot.summary;
+  const finishedSession = ["COMPLETED", "CANCELLED"].includes(phase);
 
   const configuring = ["READY", "COMPLETED", "CANCELLED"].includes(phase);
   const shownStopwatch = configuring ? timerConfig.mode === "stopwatch" : stopwatchMode;
   const shownTime = configuring ? (shownStopwatch ? 0 : timerConfig.focusSeconds * 1000)
-    : stopwatchMode ? study.snapshot.stopwatchElapsedMs : study.snapshot.remainingMs ?? elapsed;
+    : stopwatchMode ? study.snapshot.stopwatchElapsedMs : study.snapshot.remainingMs ?? intervalElapsed;
   const plannedTime = breakPhase
     ? (study.snapshot.record?.break_intervals.at(-1)?.planned_seconds ?? 0) * 1000
     : (study.snapshot.config?.focusSeconds ?? 0) * 1000;
@@ -74,7 +60,7 @@ export default function CameraEmotion() {
   const presets = { ...TIMER_PRESETS, custom: { label: "Custom" }, stopwatch: { label: "Stopwatch" } };
   return <div className={`page-stack focus-workspace${focusMode ? " focus-mode" : ""}`}>
     <header className="page-heading page-heading-row"><div><p className="eyebrow">Study space</p><h1>Focus Workspace</h1><p>Set your pace and make time for one thing.</p></div><button type="button" className="secondary-button icon-label" aria-pressed={focusMode} onClick={() => setFocusMode((value) => !value)}>{focusMode ? <Minimize2 size={17} /> : <Maximize2 size={17} />}{focusMode ? "Exit focus mode" : "Focus mode"}</button></header>
-    {focusMode && active && <p className="focus-mode-camera" role="status">{cameraSuspended ? "Camera suspended" : cameraConsent ? "Camera monitoring enabled" : "Camera off"}</p>}
+    {focusMode && active && <p className="focus-mode-camera" role="status">{status}</p>}
     <section className="content-card session-controls" aria-label="Session controls">
       <div className="timer-panel"><span className={`session-state state-${session.status}`} aria-live="polite"><span className="state-dot" />{phase.toLowerCase().replaceAll("_", " ")}</span>
         <div className="timer-ring" style={{ "--timer-progress": `${ringProgress}turn` }}>
@@ -113,9 +99,10 @@ export default function CameraEmotion() {
     {active && <section className="content-card camera-consent">
       <h2 className="icon-label"><Video size={18} aria-hidden="true" /> Optional camera monitoring</h2>
       <p>Camera frames are processed locally to estimate face presence and facial expression categories. No image, video, identity profile, or facial data is uploaded. This is not an assessment of concentration or mental health.</p>
-      <label><input type="checkbox" checked={cameraAuthorized} onChange={(event) => grantCameraConsent(event.target.checked)} /> I consent to enable camera monitoring for this active session.</label>
+      <label><input type="checkbox" checked={cameraAuthorized} onChange={(event) => grantCameraConsent(event.target.checked)} /> I consent to enable camera monitoring for this study session.</label>
       {cameraAuthorized && <label><input type="checkbox" checked={backgroundConsent} onChange={(event) => setBackgroundConsent(event.target.checked)} /> Allow camera monitoring in other tabs and apps for this session. Availability depends on your browser and device.</label>}
-      {cameraSuspended && <p role="status">Your focus timer is independent of camera monitoring. Use Resume Camera when you are ready.</p>}
+      {cameraSuspended && <p role="status">{failure.message || (failure.reason === "user-stopped" ? "Camera stopped. Use Resume Camera to turn it back on." : "Camera monitoring was interrupted. Use Resume Camera to restart it.")}</p>}
+      {failure?.reason === "model-unavailable" && <button type="button" className="secondary-button" onClick={resumeCamera}>Retry eye model</button>}
       <p>Camera-free session: you can study without enabling this option.</p>
     </section>}
     {active && cameraConsent && <section className="content-card monitoring-panel" aria-label="Live monitoring">
@@ -125,8 +112,6 @@ export default function CameraEmotion() {
         <div><dt>MediaPipe eye model</dt><dd>{monitoring.eyeModelStatus}</dd></div>
         <div><dt>Camera</dt><dd>{monitoring.cameraStatus}</dd></div>
       </dl>
-      {monitoring.error && <p className="monitoring-notice" role="status">{monitoring.error}</p>}
-      {monitoring.eyeError && <div className="monitoring-notice" role="status">MediaPipe eye monitoring unavailable. {monitoring.eyeError} <button onClick={monitoring.retry}>Retry eye model</button></div>}
       {monitoring.expressionError && <div className="monitoring-notice" role="status">{monitoring.expressionError}</div>}
       {monitoring.monitoringStatus === "no-face" && <p role="status">{MONITORING_MESSAGES.noFace}</p>}
       {monitoring.monitoringStatus === "multiple-faces" && <p role="status">{MONITORING_MESSAGES.multipleFaces}</p>}
@@ -177,13 +162,12 @@ export default function CameraEmotion() {
           <div><dt>Combined EAR</dt><dd>{drowsiness.combinedEar?.toFixed(3) ?? "Unavailable"}</dd></div>
           <div><dt>EAR thresholds (left / right)</dt><dd>{(calibration.calibration?.thresholds?.left ?? DROWSINESS_CONFIG.initialEarThreshold).toFixed(3)} / {(calibration.calibration?.thresholds?.right ?? DROWSINESS_CONFIG.initialEarThreshold).toFixed(3)}</dd></div>
           <div><dt>Eye closure percentage</dt><dd>{drowsiness.eyeClosurePercentage === null ? "Insufficient valid coverage" : `${drowsiness.eyeClosurePercentage.toFixed(1)}% EAR-based proxy`}</dd></div>
-          <div><dt>Monitoring coverage</dt><dd>{elapsed ? `${((sessionStats?.monitoredMs ?? 0) / elapsed * 100).toFixed(1)}%` : "0.0%"}</dd></div>
-          <div><dt>Validated monitoring time</dt><dd>{displayTime(metrics?.validMs ?? 0)}</dd></div>
-          <div><dt>Interrupted monitoring time</dt><dd>{displayTime(metrics?.interruptedMs ?? 0)}</dd></div>
+          <div><dt>Camera observation coverage</dt><dd>{coverage(stats?.monitoringCoveragePercent)}</dd></div>
+          <div><dt>Valid eye-monitoring coverage</dt><dd>{coverage(stats?.eyeMonitoringCoveragePercent)}</dd></div>
           <div><dt>Rolling window coverage</dt><dd>{drowsiness.eyeWindowCoveragePercent.toFixed(1)}%</dd></div>
           <div><dt>Observation frequency</dt><dd>{drowsiness.observationFrequencyHz.toFixed(1)} Hz</dd></div>
           <div><dt>Observation gap</dt><dd>{drowsiness.observationGapMs === null ? "Unavailable" : `${drowsiness.observationGapMs.toFixed(0)} ms`}</dd></div>
-          <div><dt>Valid eye-monitoring time</dt><dd>{displayTime(drowsiness.validEyeMonitoringDurationMs)}</dd></div>
+          <div><dt>Valid eye-monitoring time</dt><dd>{displayTime((stats?.validEyeMonitoringSeconds ?? 0) * 1000)}</dd></div>
           <div><dt>Prolonged closures</dt><dd>{drowsiness.prolongedClosureEvents}</dd></div>
           <div><dt>Repeated events in window</dt><dd>{drowsiness.repeatedEventCount}</dd></div>
           <div><dt>Maximum validated closure</dt><dd>{displayTime(drowsiness.maximumClosureMs)}</dd></div>
@@ -213,17 +197,25 @@ export default function CameraEmotion() {
 
       </>}
     </section>}
-    {active && <section className="summary-grid" aria-label="Current session statistics">
-      <article className="content-card"><h2>Session statistics</h2><dl className="monitoring-stats">
-        <div><dt>Elapsed active time</dt><dd>{displayTime(elapsed)}</dd></div>
-        <div><dt>Valid monitored time</dt><dd>{displayTime(sessionStats?.monitoredMs ?? 0)}</dd></div>
-        <div><dt>Face-present time</dt><dd>{displayTime(sessionStats?.facePresentMs ?? 0)}</dd></div>
-        <div><dt>Expression observations</dt><dd>{sessionStats?.validExpressionObservations ?? 0}</dd></div>
-      </dl></article>
+    {stats && <section className="content-card session-summary" aria-labelledby="session-summary-title">
+      <h2 id="session-summary-title">{finishedSession ? "Session summary" : "Session statistics"}</h2>
+      {finishedSession && <p>{study.snapshot.record.session_title} ? {study.snapshot.record.status}</p>}
+      <dl className="monitoring-stats">
+        <SessionMetrics stats={stats} />
+        {active && <div><dt>Current focus interval</dt><dd>{displayTime(intervalElapsed)}</dd></div>}
+        <div><dt>Unverified focus time</dt><dd>{displayTime(stats.unverifiedFocusSeconds * 1000)}</dd></div>
+        <div><dt>Camera-free focus time</dt><dd>{displayTime(stats.cameraFreeFocusSeconds * 1000)}</dd></div>
+        <div><dt>Break time</dt><dd>{displayTime(stats.breakSeconds * 1000)}</dd></div>
+        <div><dt>Paused time</dt><dd>{displayTime(stats.pausedSeconds * 1000)}</dd></div>
+        <div><dt>Completed focus cycles</dt><dd>{stats.completedFocusCycles}</dd></div>
+        {finishedSession && <>
+          <div><dt>Camera observation coverage</dt><dd>{coverage(stats.monitoringCoveragePercent)}</dd></div>
+          <div><dt>Valid eye-monitoring coverage</dt><dd>{coverage(stats.eyeMonitoringCoveragePercent)}</dd></div>
+        </>}
+      </dl>
+      {finishedSession && <p><Link to="/sessions">View temporary session history</Link> ? <Link to="/dashboard">Dashboard</Link></p>}
     </section>}
-    {study.snapshot.record && ["COMPLETED", "CANCELLED"].includes(phase) && <section className="content-card session-summary" aria-labelledby="session-summary-title"><h2 id="session-summary-title">Session summary</h2><p>{study.snapshot.record.session_title} · {study.snapshot.record.status}</p><dl className="monitoring-stats"><div><dt>Active focus</dt><dd>{displayTime(study.snapshot.record.active_focus_seconds * 1000)}</dd></div><div><dt>Break time</dt><dd>{displayTime(study.snapshot.record.break_seconds * 1000)}</dd></div><div><dt>Paused time</dt><dd>{displayTime(study.snapshot.record.paused_seconds * 1000)}</dd></div><div><dt>Completed focus cycles</dt><dd>{study.snapshot.record.completed_focus_cycles}</dd></div><div><dt>Monitoring coverage</dt><dd>{!study.snapshot.record.camera_enabled ? "Not monitored" : `${study.snapshot.summary?.monitoringCoveragePercent?.toFixed(1) ?? "0.0"}%`}</dd></div></dl><p><Link to="/sessions">View temporary session history</Link> · <Link to="/dashboard">Dashboard</Link></p><p>These time totals describe recorded timer activity; they are not a focus or learning score.</p></section>}
     {!active && session.status === "idle" && <p className="privacy-note">The camera is off. Start a session first; camera monitoring still requires separate consent.</p>}
-    <SessionSummary summary={summary} cameraUsed={cameraWasUsed} />
     <p className="privacy-note">Camera processing stays in your browser. Expression estimates are experimental.</p>
   </div>;
 }

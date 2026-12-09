@@ -7,5 +7,5 @@ export default createContext({
   pause: noop, resume: noop, takeBreak: noop, skipBreak: noop, continueNext: noop,
   endEarly: noop, cancel: noop, clearHistory: noop, setDailyGoal: noop, reset: noop,
   recordMonitoringObservation: noop, clearMonitoringContinuity: noop, recordExpressionObservation: noop,
-  recordDrowsinessEvent: noop, recordIncorrectAlert: noop,
+  setMonitoringExpected: noop, recordDrowsinessEvent: noop, recordIncorrectAlert: noop,
 });

@@ -52,8 +52,9 @@ function mediaPipeEyes(ear) {
 }
 
 function TestControls() {
-  const { cameraSuspended, resumeCamera } = useMonitoring();
-  return cameraSuspended ? <button onClick={resumeCamera}>Resume Camera</button> : null;
+  const { cameraAuthorized, cameraSuspended, resumeCamera, stopCamera } = useMonitoring();
+  return <>{cameraSuspended && <button onClick={resumeCamera}>Resume Camera</button>}
+    {cameraAuthorized && <button onClick={stopCamera}>Stop Camera</button>}</>;
 }
 
 const renderFocus = () => render(<MemoryRouter><AuthProvider><NotificationProvider><StudySessionProvider><MonitoringProvider><CameraEmotion /><TestControls /><GlobalEyeAlarm /></MonitoringProvider></StudySessionProvider></NotificationProvider></AuthProvider></MemoryRouter>);
@@ -220,10 +221,15 @@ describe('Focus workspace monitoring privacy lifecycle', () => {
       expect(permission).toHaveBeenCalledOnce();
       await act(() => vi.advanceTimersByTimeAsync(50));
       await act(async () => fireEvent.click(screen.getByRole("button", { name: "Enable alarm audio" })));
+      fireEvent.click(screen.getByRole("button", { name: "Pause Session" }));
+      fireEvent.click(screen.getByRole("button", { name: "Resume Session" }));
+      await act(() => vi.advanceTimersByTimeAsync(50));
+      expect(track.stop).toHaveBeenCalledOnce();
+      track.stop.mockClear();
       fireEvent.click(screen.getByRole("link", { name: "Dashboard", exact: true }));
       expect(screen.getByRole("link", { name: "Open active focus session" })).toBeInTheDocument();
       expect(track.stop).not.toHaveBeenCalled();
-      expect(getUserMedia).toHaveBeenCalledOnce();
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
       Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
       act(() => document.dispatchEvent(new Event("visibilitychange")));
       let presentedFrames = 0;
@@ -267,6 +273,10 @@ describe('Focus workspace monitoring privacy lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start Session' }));
     fireEvent.click(screen.getByRole('checkbox', { name: /i consent to enable camera monitoring/i }));
     expect(await screen.findByText(/camera permission was denied/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pause Session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume Session" }));
+    expect(await screen.findByRole("button", { name: "Resume Camera" })).toBeEnabled();
+    expect(getUserMedia).toHaveBeenCalledOnce();
     expect(screen.getByText(/camera-free session/i)).toBeInTheDocument();
   });
 
@@ -284,15 +294,14 @@ describe('Focus workspace monitoring privacy lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pause Session' }));
     await waitFor(() => expect(stop).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByRole('button', { name: 'Resume Session' }));
-    expect(getUserMedia).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "Resume Camera" }));
+    expect(screen.queryByRole("button", { name: "Resume Camera" })).not.toBeInTheDocument();
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole('button', { name: 'End Session' }));
     await waitFor(() => expect(stop).toHaveBeenCalledTimes(2));
     unmount();
   });
 
-  it("stops for breaks and requires camera resume while retaining consent for this session only", async () => {
+  it("automatically restarts after a manual break and retains consent for this session only", async () => {
     const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
     const getUserMedia = vi.fn().mockResolvedValue({ active: true, getTracks: () => [track] });
     Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
@@ -306,9 +315,8 @@ describe('Focus workspace monitoring privacy lifecycle', () => {
     expect(track.stop).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "Skip Break" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue Focus" }));
-    expect(getUserMedia).toHaveBeenCalledOnce();
     expect(screen.getByRole("checkbox", { name: /allow camera monitoring in other tabs/i })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Resume Camera" }));
+    expect(screen.queryByRole("button", { name: "Resume Camera" })).not.toBeInTheDocument();
     await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
     act(() => document.dispatchEvent(new Event("freeze")));
     expect(track.stop).toHaveBeenCalledTimes(2);
@@ -316,6 +324,61 @@ describe('Focus workspace monitoring privacy lifecycle', () => {
     fireEvent.click(screen.getByRole("button", { name: "Start Session" }));
     expect(getUserMedia).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("checkbox", { name: /i consent to enable camera monitoring/i })).not.toBeChecked();
+  });
+
+  it("keeps an explicitly stopped camera off after timer resume", async () => {
+    const track = { stop: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const getUserMedia = vi.fn().mockResolvedValue({ active: true, getTracks: () => [track] });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    renderFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Start Session" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /i consent to enable camera monitoring/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /allow camera monitoring in other tabs/i }));
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: "Stop Camera" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause Session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume Session" }));
+    expect(track.stop).toHaveBeenCalledOnce();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(screen.getByRole("checkbox", { name: /allow camera monitoring in other tabs/i })).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Resume Camera" }));
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+  });
+
+  it("recovers automatically over consecutive scheduled breaks, then respects revoked consent", async () => {
+    vi.useFakeTimers();
+    let live = 0;
+    const getUserMedia = vi.fn(async () => {
+      expect(live).toBe(0);
+      live++;
+      const track = { stop: vi.fn(() => { live--; }), addEventListener: vi.fn(), removeEventListener: vi.fn() };
+      return { active: true, getTracks: () => [track] };
+    });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    renderFocus();
+    fireEvent.click(screen.getByRole("button", { name: /custom/i }));
+    fireEvent.change(screen.getByLabelText("Focus minutes"), { target: { value: 5 } });
+    fireEvent.change(screen.getByLabelText("Short break minutes"), { target: { value: 1 } });
+    fireEvent.click(screen.getByLabelText("Start scheduled breaks automatically"));
+    fireEvent.click(screen.getByLabelText("Start next focus interval automatically after breaks"));
+    fireEvent.click(screen.getByRole("button", { name: "Start Session" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /i consent to enable camera monitoring/i }));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    for (const expected of [2, 3]) {
+      await act(() => vi.advanceTimersByTimeAsync(300_000));
+      expect(live).toBe(0);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(live).toBe(1);
+      expect(getUserMedia).toHaveBeenCalledTimes(expected);
+    }
+    fireEvent.click(screen.getByRole("checkbox", { name: /i consent to enable camera monitoring/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause Session" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resume Session" }));
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(live).toBe(0);
+    expect(getUserMedia).toHaveBeenCalledTimes(3);
   });
 
   it('stops camera tracks on logout and when the tab becomes hidden', async () => {

@@ -26,7 +26,7 @@ function Navigation({ onNavigate }) {
 
 export default function AppShell() {
   const { logout } = useContext(AuthContext);
-  const { status, cameraAuthorized, cameraSuspended, resumeCamera, stopCamera } = useMonitoring();
+  const { status, failure, cameraAuthorized, cameraSuspended, resumeCamera, stopCamera } = useMonitoring();
   const study = useStudySession();
   const navigate = useNavigate();
   const location = useLocation();
@@ -70,7 +70,7 @@ export default function AppShell() {
       <div className="global-monitoring" aria-label="Camera controls">
         <span role="status">{status}</span>
         {cameraSuspended && <button type="button" className="secondary-button" onClick={resumeCamera}>Resume Camera</button>}
-        {cameraAuthorized && <button type="button" className="secondary-button" onClick={stopCamera}>Stop Camera</button>}
+        {cameraAuthorized && failure?.reason !== "user-stopped" && <button type="button" className="secondary-button" onClick={stopCamera}>Stop Camera</button>}
       </div>
       <GlobalEyeAlarm />
       <main id="workspace-content" className="page-content" tabIndex={-1}><NotificationToast /><Outlet /></main>

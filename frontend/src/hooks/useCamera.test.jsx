@@ -22,6 +22,33 @@ describe('useCamera lifecycle', () => {
     expect(getUserMedia.mock.calls[0][0].audio).toBe(false);
   });
 
+  it("serializes recovery behind a pending permission request and releases the old stream first", async () => {
+    let resolveFirst;
+    const stopFirst = vi.fn();
+    const stopSecond = vi.fn();
+    const secondTrack = { stop: stopSecond, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    const getUserMedia = vi.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockImplementationOnce(async () => {
+        expect(stopFirst).toHaveBeenCalledOnce();
+        return { getTracks: () => [secondTrack] };
+      });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
+    const videoRef = { current: document.createElement("video") };
+    vi.spyOn(videoRef.current, "play").mockResolvedValue(undefined);
+    const onStream = vi.fn();
+    const { rerender, unmount } = renderHook(({ enabled }) => useCamera({ enabled, videoRef, onStream }), { initialProps: { enabled: true } });
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
+    rerender({ enabled: false });
+    rerender({ enabled: true });
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    await act(async () => resolveFirst({ getTracks: () => [{ stop: stopFirst }] }));
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+    expect(onStream).toHaveBeenCalledOnce();
+    unmount();
+    expect(stopSecond).toHaveBeenCalledOnce();
+  });
+
   it('reports permission failure without a stream', async () => {
     const onUnavailable = vi.fn();
     Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: vi.fn().mockRejectedValue(Object.assign(new Error(), { name: 'NotAllowedError' })) } });

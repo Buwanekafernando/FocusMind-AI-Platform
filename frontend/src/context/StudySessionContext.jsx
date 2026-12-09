@@ -85,9 +85,10 @@ export function StudySessionProvider({ children }) {
   const clearHistory = useCallback(() => setHistory([]), []);
   const setDailyGoal = useCallback((minutes) => { const value = Number(minutes); setDailyGoalMinutesState(Number.isFinite(value) && value > 0 ? value : null); }, []);
   const recordMonitoringObservation = useCallback((...args) => controller.recordMonitoringObservation(...args), [controller]);
+  const setMonitoringExpected = useCallback((expected) => controller.setMonitoringExpected(expected), [controller]);
   const clearMonitoringContinuity = useCallback(() => controller.clearMonitoringContinuity(), [controller]);
   const recordExpressionObservation = useCallback((...args) => { const result = controller.recordExpressionObservation(...args); if (result) publish(); return result; }, [controller, publish]);
-  const recordDrowsinessEvent = useCallback(() => controller.recordDrowsinessEvent(), [controller]);
+  const recordDrowsinessEvent = useCallback((epoch) => controller.recordDrowsinessEvent(epoch), [controller]);
   const recordIncorrectAlert = useCallback(() => controller.recordIncorrectAlert(), [controller]);
 
   const dailyGoalProgressSeconds = history.reduce((sum, record) => sum + (record.daily_active_seconds?.[today] ?? 0), 0)
@@ -100,6 +101,6 @@ export function StudySessionProvider({ children }) {
     notifications.ingest({ id: `goal-${key}`, type: "STUDY_GOAL_REACHED", source: "study-session", sessionId: snapshot.record?.session_id, timestamp: Date.now(), severity: "info", metadata: { durationMs: dailyGoalProgressSeconds * 1000 } });
   }, [dailyGoalMinutes, dailyGoalProgressSeconds, notifications, snapshot.record?.session_id, today]);
 
-  const value = useMemo(() => ({ snapshot, history, dailyGoalMinutes, dailyGoalProgressSeconds, configure, start, pause, resume, takeBreak, skipBreak, continueNext, endEarly, cancel, clearHistory, setDailyGoal, reset, recordMonitoringObservation, clearMonitoringContinuity, recordExpressionObservation, recordDrowsinessEvent, recordIncorrectAlert }), [snapshot, history, dailyGoalMinutes, dailyGoalProgressSeconds, configure, start, pause, resume, takeBreak, skipBreak, continueNext, endEarly, cancel, clearHistory, setDailyGoal, reset, recordMonitoringObservation, clearMonitoringContinuity, recordExpressionObservation, recordDrowsinessEvent, recordIncorrectAlert]);
+  const value = useMemo(() => ({ snapshot, history, dailyGoalMinutes, dailyGoalProgressSeconds, configure, start, pause, resume, takeBreak, skipBreak, continueNext, endEarly, cancel, clearHistory, setDailyGoal, reset, recordMonitoringObservation, setMonitoringExpected, clearMonitoringContinuity, recordExpressionObservation, recordDrowsinessEvent, recordIncorrectAlert }), [snapshot, history, dailyGoalMinutes, dailyGoalProgressSeconds, configure, start, pause, resume, takeBreak, skipBreak, continueNext, endEarly, cancel, clearHistory, setDailyGoal, reset, recordMonitoringObservation, setMonitoringExpected, clearMonitoringContinuity, recordExpressionObservation, recordDrowsinessEvent, recordIncorrectAlert]);
   return <StudySessionContext.Provider value={value}>{children}</StudySessionContext.Provider>;
 }
