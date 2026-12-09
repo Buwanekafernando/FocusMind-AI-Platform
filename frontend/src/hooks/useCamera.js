@@ -65,11 +65,15 @@ export default function useCamera({ enabled, videoRef, onStream, onUnavailable, 
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pagehide", stop);
+    document.addEventListener("freeze", stop);
     start();
     return () => {
       disposed = true;
       generationRef.current += 1;
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pagehide", stop);
+      document.removeEventListener("freeze", stop);
       stream?.getTracks().forEach((track) => track.removeEventListener("ended", onTrackEnded));
       if (streamRef.current === stream) {
         streamRef.current = null;

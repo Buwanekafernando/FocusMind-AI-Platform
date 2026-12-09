@@ -1,0 +1,65 @@
+<div id="fm-review">
+  <div class="fm-shell">
+    <nav aria-label="Wireframe pages">
+      <strong>FocusMind</strong>
+      <button data-page="dashboard" aria-pressed="true"><i data-lucide="layout-dashboard" aria-hidden="true"></i>Dashboard</button>
+      <button data-page="focus" aria-pressed="false"><i data-lucide="timer" aria-hidden="true"></i>Focus Workspace</button>
+      <button data-page="tasks" aria-pressed="false"><i data-lucide="list-checks" aria-hidden="true"></i>Task Manager</button>
+      <button data-page="planner" aria-pressed="false"><i data-lucide="calendar-days" aria-hidden="true"></i>Study Planner</button>
+      <button data-page="analytics" aria-pressed="false"><i data-lucide="chart-no-axes-column" aria-hidden="true"></i>Study Analytics</button>
+      <button data-page="history" aria-pressed="false"><i data-lucide="history" aria-hidden="true"></i>Session History</button>
+      <button data-page="wellbeing" aria-pressed="false"><i data-lucide="heart" aria-hidden="true"></i>Well-being</button>
+      <button data-page="settings" aria-pressed="false"><i data-lucide="settings" aria-hidden="true"></i>Settings</button>
+      <button data-page="auth" aria-pressed="false"><i data-lucide="log-in" aria-hidden="true"></i>Login / Register</button>
+    </nav>
+    <main>
+      <header><span>Workspace concept</span><div><i data-lucide="bell" aria-hidden="true"></i><label>Theme <select aria-label="Preview theme"><option>System</option><option>Light</option><option>Dark</option></select></label><span class="fm-avatar" aria-label="Profile">F</span></div></header>
+      <section data-screen="dashboard">
+        <h1>Welcome to FocusMind</h1>
+        <article class="fm-hero"><h2>Start a focus session</h2><p>Quick Focus · Pomodoro · Stopwatch</p><button class="fm-primary" data-page="focus">Open Focus Workspace</button></article>
+        <div class="fm-grid"><article><h2>Daily goal</h2><p>Set a study-time goal</p></article><article><h2>Study time</h2><p>No sessions recorded in this browser</p></article><article><h2>Completed sessions</h2><p>Finished sessions appear here</p></article></div>
+        <div class="fm-grid fm-two"><article><h2>Recent activity</h2><p>No sessions yet</p></article><article><h2>Tasks</h2><p>Task management planned</p></article></div>
+      </section>
+      <section data-screen="focus" hidden>
+        <h1>Focus Workspace</h1>
+        <div class="fm-grid fm-focus">
+          <article class="fm-timer"><div>Pomodoro · Ready</div><div class="fm-ring"><strong id="fm-clock">25:00</strong><span>Focus interval</span></div><div class="fm-actions"><button class="fm-primary">Start session</button><button>Focus mode</button></div><p>Pause · Break · End during a session</p></article>
+          <div class="fm-stack"><article><h2>Session presets</h2><label>Preset <select id="fm-preset"><option value="25:00">Pomodoro</option><option value="15:00">Quick Focus</option><option value="50:00">Extended Focus</option><option value="00:00">Stopwatch</option></select></label></article><article><h2>Camera monitoring</h2><div class="fm-preview"><i data-lucide="video-off" aria-hidden="true"></i>Camera off</div><p>MediaPipe idle · Eyes unavailable · Alarm idle</p><details><summary>Monitoring and alarm controls</summary><p>Camera consent · Calibration · Volume · Test sound</p></details><details><summary>Advanced diagnostics</summary><p>Frame age · EAR · Sample rate</p></details></article></div>
+        </div>
+      </section>
+      <section data-screen="tasks" hidden><h1>Task Manager</h1><article><div class="fm-actions"><button disabled>Create task</button><input aria-label="Search tasks" placeholder="Search tasks" disabled><button disabled>Filters</button><button disabled>Sort</button><button disabled>Kanban</button></div><h2>Task management planned</h2><p>List · Completion · Subject · Priority · Due date</p><details><summary>Preview task form</summary><p>Title · Notes · Subject · Category · Priority · Due date</p><button disabled>Save task</button></details></article></section>
+      <section data-screen="planner" hidden><h1>Study Planner</h1><article><div class="fm-actions"><button disabled>Day</button><button disabled>Week</button><button disabled>Month</button></div><div class="fm-week"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div><p>Scheduling planned · No events</p></article></section>
+      <section data-screen="analytics" hidden><h1>Study Analytics</h1><article><h2>Reporting planned</h2><p>Study duration · Subject distribution · Task completion</p><button disabled>Date range</button></article><div class="fm-grid fm-two"><article><h2>Daily study duration</h2><p>Report unavailable</p></article><article><h2>Study activity</h2><p>Report unavailable</p></article></div></section>
+      <section data-screen="history" hidden><h1>Session History</h1><article><div class="fm-actions"><button>Date</button><button>Status</button><button>Subject</button></div><table><thead><tr><th>Date</th><th>Duration</th><th>Status</th><th>Subject</th></tr></thead><tbody><tr><td colspan="4">No finished sessions in this browser</td></tr></tbody></table><details><summary>Session detail layout</summary><p>Focus time · Break time · Unverified time · Cycles</p></details></article></section>
+      <section data-screen="wellbeing" hidden><h1>Well-being Center</h1><article><h2>How are you feeling?</h2><div class="fm-actions"><button>Good</button><button>Okay</button><button>Tired</button><button>Stressed</button><button>Skip</button></div></article><div class="fm-grid fm-two"><article><h2>Healthy study habits</h2><p>Breaks and eye relaxation</p></article><article><h2>Support resources</h2><p>Browse support by topic</p><button data-page="settings">Reminder preferences</button></article></div></section>
+      <section data-screen="settings" hidden><h1>Settings</h1><div class="fm-grid fm-two"><article><h2>Account & appearance</h2><p>Display name · System / Light / Dark</p></article><article><h2>Focus & notifications</h2><p>Session defaults · Reminders</p></article><article><h2>Camera & audio</h2><p>Consent · Alarm volume · Test sound</p></article><article><h2>Privacy</h2><p>Local camera processing · Session data</p></article></div></section>
+      <section data-screen="auth" hidden><div class="fm-grid fm-two"><article class="fm-hero"><h1>FocusMind</h1><p>Your workspace for focused study.</p></article><article><h2>Welcome back</h2><p>Log in · Create account</p><label>Email <input type="email" placeholder="you@example.com"></label><label>Password <input type="password"></label><button class="fm-primary">Log in</button><details><summary>Preview registration</summary><label>Email <input type="email"></label><label>New password <input type="password"></label><button disabled>Create account</button></details></article></div></section>
+    </main>
+  </div>
+</div>
+<style>
+#fm-review{color-scheme:light dark;font-family:Inter,system-ui,sans-serif;--canvas:light-dark(#f4f7f6,#14211f);--surface:light-dark(#fff,#1b2e29);--ink:light-dark(#122d29,#ebf8f1);--sub:light-dark(#425e55,#b5ccc0);--edge:light-dark(#d5e2dc,#39554a);--mint:#a0e6c5;color:var(--ink)}
+#fm-review *{box-sizing:border-box}#fm-review .fm-shell{display:grid;grid-template-columns:178px minmax(0,1fr);background:var(--canvas);border:1px solid var(--edge);border-radius:16px;overflow:hidden}
+#fm-review nav{background:#122d29;color:#edf8f1;padding:17px 10px;display:flex;flex-direction:column;gap:4px}#fm-review nav strong{padding:0 9px 14px}#fm-review button,#fm-review select,#fm-review input{font:inherit;border:1px solid var(--edge);border-radius:8px;padding:7px 9px;background:var(--surface);color:var(--ink)}#fm-review button{cursor:pointer}#fm-review button:disabled,#fm-review input:disabled{cursor:default;opacity:.65}#fm-review nav button{display:flex;align-items:center;gap:7px;text-align:left;background:transparent;color:inherit;border-color:transparent}#fm-review nav button[aria-pressed=true]{background:#275548;color:#fff}#fm-review main{padding:18px;min-width:0}#fm-review header,#fm-review header div,.fm-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#fm-review header{justify-content:space-between;border-bottom:1px solid var(--edge);padding-bottom:9px;color:var(--sub)}#fm-review .fm-avatar{display:grid;place-items:center;background:#275548;color:#fff;border-radius:50%;width:30px;height:30px}
+#fm-review h1{margin:16px 0 12px}#fm-review h2{margin:0 0 6px}#fm-review p{margin:6px 0;color:var(--sub)}#fm-review article{background:var(--surface);border:1px solid var(--edge);padding:14px;border-radius:12px;min-width:0}#fm-review .fm-hero{background:#173d33;color:#f1fbf5}#fm-review .fm-hero p{color:#cce9dd}#fm-review .fm-primary{background:#246850;color:#fff;border-color:transparent}#fm-review .fm-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px}#fm-review .fm-two{grid-template-columns:repeat(2,minmax(0,1fr))}#fm-review .fm-focus{grid-template-columns:1.3fr 1fr}#fm-review .fm-stack{display:grid;gap:10px}#fm-review .fm-timer{text-align:center;display:grid;justify-items:center;gap:9px;align-content:center}#fm-review .fm-ring{height:164px;width:164px;border-radius:50%;display:grid;place-content:center;border:8px solid #318568;font-variant-numeric:tabular-nums}#fm-review .fm-ring strong{font-size:2.4rem}#fm-review .fm-preview{background:#173d33;color:#edf8f1;display:flex;gap:8px;justify-content:center;padding:18px;border-radius:8px}#fm-review summary{cursor:pointer;margin-top:8px}#fm-review .fm-week{display:grid;grid-template-columns:repeat(7,1fr);margin:12px 0;text-align:center}#fm-review .fm-week span{border:1px solid var(--edge);min-height:52px;padding:4px}#fm-review table{width:100%;margin-top:12px;border-collapse:collapse;text-align:left}#fm-review th,#fm-review td{padding:6px;border-bottom:1px solid var(--edge)}#fm-review [data-screen=auth] label{display:grid;gap:4px;margin:8px 0}#fm-review :focus-visible{outline:2px solid #318568;outline-offset:2px}
+@media(max-width:760px){#fm-review .fm-shell{grid-template-columns:1fr}#fm-review nav{flex-direction:row;overflow:auto;align-items:center}#fm-review nav strong{padding:0 8px}#fm-review nav button{white-space:nowrap}}
+@media(max-width:540px){#fm-review .fm-grid{grid-template-columns:1fr}#fm-review main{padding:12px}}
+</style>
+<script>
+(() => {
+  const root = document.getElementById("fm-review");
+  root.addEventListener("click", (event) => {
+    const target = event.target.closest("button[data-page]");
+    if (!target) return;
+    root.querySelectorAll("[data-screen]").forEach((screen) => { screen.hidden = screen.dataset.screen !== target.dataset.page; });
+    root.querySelectorAll("nav [data-page]").forEach((button) => { button.setAttribute("aria-pressed", String(button.dataset.page === target.dataset.page)); });
+  });
+  root.querySelector("select[aria-label='Preview theme']").addEventListener("change", (event) => {
+    root.style.colorScheme = event.target.value === "System" ? "light dark" : event.target.value.toLowerCase();
+  });
+  root.querySelector("#fm-preset").addEventListener("change", (event) => {
+    root.querySelector("#fm-clock").textContent = event.target.value;
+    root.querySelector(".fm-timer > div:first-child").textContent = event.target.selectedOptions[0].textContent + " · Ready";
+  });
+})();
+</script>

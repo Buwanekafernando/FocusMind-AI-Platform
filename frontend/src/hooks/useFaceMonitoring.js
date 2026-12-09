@@ -196,7 +196,14 @@ export default function useFaceMonitoring({ sessionId, sessionActive, cameraCons
       if (document.visibilityState === "hidden") callbacks.current.onResumeRequired?.();
     };
     document.addEventListener("visibilitychange", visibility);
-    return () => document.removeEventListener("visibilitychange", visibility);
+    const suspend = () => callbacks.current.onResumeRequired?.();
+    window.addEventListener("pagehide", suspend);
+    document.addEventListener("freeze", suspend);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", suspend);
+      document.removeEventListener("freeze", suspend);
+    };
   }, [enabled]);
 
   const retry = useCallback(() => setRetryVersion((version) => version + 1), []);

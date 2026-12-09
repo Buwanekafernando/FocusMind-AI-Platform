@@ -1,52 +1,48 @@
-import { useContext } from "react";
+import { ArrowRight, CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Goal, ListTodo, Timer, Trophy } from "lucide-react";
+import { createElement, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import CameraEmotion from "../components/CameraEmotion";
-import AuthContext from "../context/AuthContext";
+import ThemeControl from "../components/ThemeControl";
+import { formatTimer } from "../utils/formatTimer";
 import NotificationPreferences from "../components/NotificationPreferences";
 import useStudySession from "../hooks/useStudySession";
 import { calculateSessionStatistics } from "../services/sessionController";
 
-const EmptyState = ({ title, children }) => (
+const EmptyState = ({ title, children, icon = CalendarDays }) => (
     <section className="empty-state">
+        <span className="metric-icon">{createElement(icon, { size: 21, "aria-hidden": true })}</span>
         <h2>{title}</h2>
         <p>{children}</p>
     </section>
 );
 
-const SummaryCard = ({ title, description }) => (
-    <article className="summary-placeholder">
-        <h2>{title}</h2>
-        <p>{description}</p>
-        <span className="availability-label">Not available yet</span>
-    </article>
-);
-
 export const Dashboard = () => {
-    const { user } = useContext(AuthContext);
     const study = useStudySession();
-    const today = new Date().toLocaleDateString();
-    const todayKey = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}-${String(new Date().getDate()).padStart(2, "0")}`;
     const completed = study.history.filter((item) => item.status === "completed").length;
-    const format = (seconds) => `${Math.floor((seconds || 0) / 3600)}h ${Math.floor(((seconds || 0) % 3600) / 60)}m`;
-    return <div className="page-stack">
+    const goal = study.dailyGoalMinutes;
+    const progress = goal ? Math.min(100, Math.round(study.dailyGoalProgressSeconds / (goal * 60) * 100)) : 0;
+    const minutes = Math.floor(study.dailyGoalProgressSeconds / 60);
+    const cycles = study.history.reduce((sum, item) => sum + item.completed_focus_cycles, 0);
+    return <div className="page-stack dashboard">
         <section className="welcome-panel">
-            <p className="eyebrow">STUDY PRODUCTIVITY</p>
-            <h1>Welcome{user ? `, ${user}` : " to FocusMind"}</h1>
-            <p>Build a study routine that leaves room for focus, breaks, and rest.</p>
-            <Link className="primary-link" to="/focus">Open Focus Workspace</Link>
+            <div><p className="eyebrow">Study workspace</p><h1>Welcome to FocusMind</h1>
+            <p>Make time for focused study, shorter breaks, and a routine you can keep.</p>
+            <Link className="primary-link icon-label" to="/focus"><Timer size={18} /> Start Focus Session <ArrowRight size={16} /></Link></div>
+            <div className="hero-timer" aria-hidden="true"><Timer size={104} strokeWidth={1} /></div>
         </section>
-        <section className="summary-grid" aria-label="Study overview">
-            <article className="summary-placeholder"><h2>Study time today</h2><p>{format(study.dailyGoalProgressSeconds)} recorded in this browser session ({today}).</p><span className="availability-label">Temporary · not persisted</span></article>
-            <SummaryCard title="Task progress" description="Task completion summaries are not available yet." />
-            <article className="summary-placeholder"><h2>Study sessions</h2><p>{study.history.length} recorded · {completed} completed · {study.history.reduce((sum, item) => sum + item.completed_focus_cycles, 0)} completed focus cycles.</p><Link to="/sessions">View session history</Link></article>
-            <SummaryCard title="Drowsiness monitoring" description="Optional experimental eye-closure indicators are available during a consented Focus Workspace session." />
+        <section className="dashboard-kpis" aria-label="Study overview">
+            <article className="content-card metric-card"><span className="metric-icon"><Clock3 size={19} /></span><h2>Study time today</h2><strong>{Math.floor(minutes / 60)}h {minutes % 60}m</strong><p>Recorded in this browser session</p></article>
+            <article className="content-card metric-card"><span className="metric-icon"><Trophy size={19} /></span><h2>Completed sessions</h2><strong>{completed}</strong><p>{cycles} completed focus {cycles === 1 ? "cycle" : "cycles"}</p></article>
+            <article className="content-card metric-card"><span className="metric-icon"><Goal size={19} /></span><h2>Daily goal</h2><strong>{goal ? `${progress}%` : "Off"}</strong>
+            {goal && <progress value={progress} max="100" aria-label="Daily goal progress" />}
+            <label>Daily goal <select value={goal ?? ""} onChange={(event) => study.setDailyGoal(event.target.value || null)}><option value="">Off</option>{[30, 60, 120, 180].map((value) => <option key={value} value={value}>{value} min</option>)}</select></label></article>
         </section>
-        <section className="content-card" aria-label="Daily study goal"><h2>Daily study-time goal</h2><p>{study.dailyGoalMinutes ? `${Math.min(100, study.dailyGoalProgressSeconds / (study.dailyGoalMinutes * 60) * 100).toFixed(0)}% · ${format(study.dailyGoalProgressSeconds)} of ${study.dailyGoalMinutes} minutes` : "No temporary goal set."}</p><label>Goal minutes <select value={study.dailyGoalMinutes ?? ""} onChange={(event) => study.setDailyGoal(event.target.value || null)}><option value="">Off</option>{[30, 60, 120, 180].map((minutes) => <option key={minutes} value={minutes}>{minutes}</option>)}</select></label><span className="sr-only">Local date key {todayKey}</span></section>
-        <section className="reminder-panel">
-            <h2>A healthy study reminder</h2>
-            <p>Taking breaks is a normal part of studying. Consider stepping away from your screen for a moment.</p>
-            <Link to="/wellbeing">Visit the Well-being Center</Link>
-        </section>
+        <div className="dashboard-lower">
+          <section className="content-card recent-activity"><div className="section-heading"><h2>Recent activity</h2><Link className="text-link" to="/sessions">View history <ArrowRight size={15} /></Link></div>
+          {study.history.length ? <ul>{study.history.slice(0, 4).map((item) => <li key={item.session_id}><span><strong>{item.session_title}</strong><small>{new Date(item.started_at).toLocaleDateString()} ? {item.subject_label || "No subject"}</small></span><span>{formatTimer(item.active_focus_seconds * 1000)} ? {item.status}</span></li>)}</ul>
+          : <div className="inline-empty"><CalendarDays size={25} aria-hidden="true" /><p>Finished focus sessions will appear here.</p></div>}</section>
+          <aside className="content-card dashboard-planned"><h2>Plan your study</h2><p><ListTodo size={17} /> Task management is planned</p><p><ChartNoAxesColumnIncreasing size={17} /> Reporting is planned</p><Link className="text-link" to="/wellbeing">Well-being Center <ArrowRight size={15} /></Link></aside>
+        </div>
     </div>;
 };
 
@@ -57,7 +53,7 @@ export const FocusWorkspace = () => (
 export const TaskManager = () => (
     <div className="page-stack">
         <PageHeading title="Task Manager" description="A future home for academic tasks, subjects, priorities, due dates, and completion." />
-        <EmptyState title="No task data yet">Task creation and editing have not been implemented. No sample tasks are shown.</EmptyState>
+        <EmptyState title="No task data yet" icon={ListTodo}>Task creation and editing have not been implemented. No sample tasks are shown.</EmptyState>
     </div>
 );
 
@@ -71,29 +67,43 @@ export const StudyPlanner = () => (
 export const StudyAnalytics = () => (
     <div className="page-stack">
         <PageHeading title="Study Analytics" description="Future reports will summarize study sessions, expression observations, drowsiness trends, and task progress." />
-        <EmptyState title="Session analytics are not available yet">No chat-based charts or fabricated statistics are shown. Session-based reporting has not been implemented.</EmptyState>
+        <EmptyState title="Session analytics are not available yet" icon={ChartNoAxesColumnIncreasing}>Session reports will be available once study activity can be saved and retrieved.</EmptyState>
     </div>
 );
 
 export const SessionHistory = () => {
     const study = useStudySession();
-    const format = (seconds) => `${Math.floor((seconds || 0) / 60)}m ${Math.floor((seconds || 0) % 60)}s`;
+    const clearDialog = useRef(null);
+    const [filter, setFilter] = useState("");
+    const [status, setStatus] = useState("");
+    const [date, setDate] = useState("");
+    const format = (seconds) => formatTimer(seconds * 1000);
+    const items = study.history.filter((item) => (!status || item.status === status)
+      && (!filter || (item.subject_label ?? "").toLowerCase().includes(filter.toLowerCase()))
+      && (!date || new Date(item.started_at).toLocaleDateString("sv-SE") === date));
     return <div className="page-stack">
-        <PageHeading title="Session History" description="Temporary records from this browser session. Records clear on reload or logout." />
-        {study.history.length === 0 ? <EmptyState title="No finished study sessions">Finished sessions will appear here until this page reloads or you sign out.</EmptyState> : <><div className="control-actions"><button className="secondary-button" onClick={study.clearHistory}>Clear history</button></div>{study.history.map((record) => { const stats = calculateSessionStatistics(record); return <details className="content-card" key={record.session_id}><summary>{record.session_title} · {record.status} · {new Date(record.started_at).toLocaleString()}</summary><dl className="monitoring-stats"><div><dt>Subject</dt><dd>{record.subject_label || "Not set"}</dd></div><div><dt>Focus timer time</dt><dd>{format(stats.activeFocusSeconds)}</dd></div>{stats.unverifiedFocusSeconds > 0 && <div><dt>Unverified focus time</dt><dd>{format(stats.unverifiedFocusSeconds)}</dd></div>}<div><dt>Break time</dt><dd>{format(stats.breakSeconds)}</dd></div><div><dt>Paused time</dt><dd>{format(stats.pausedSeconds)}</dd></div><div><dt>Completed focus cycles</dt><dd>{stats.completedFocusCycles}</dd></div><div><dt>Monitoring coverage</dt><dd>{stats.monitoringCoveragePercent === null ? "Not monitored" : `${stats.monitoringCoveragePercent.toFixed(1)}%`}</dd></div><div><dt>Drowsiness events</dt><dd>{stats.drowsinessEventCount === null ? "Not monitored" : stats.drowsinessEventCount}</dd></div><div><dt>End time</dt><dd>{record.ended_at ? new Date(record.ended_at).toLocaleString() : "In progress"}</dd></div></dl></details>; })}</>}
-        <p className="privacy-note">Session history and daily goals are held in memory only. They are not saved to MongoDB or browser storage.</p>
+        <PageHeading title="Session History" description="Review finished study sessions from this browser session." />
+        {study.history.length === 0 ? <EmptyState title="No finished study sessions">Your sessions will appear here when you end a session. <Link className="text-link" to="/focus">Start a focus session</Link></EmptyState> :
+        <section className="content-card">
+          <div className="history-filters"><label>Subject <input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter by subject" /></label><label>Status <select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All</option>{[...new Set(study.history.map((item) => item.status))].map((item) => <option key={item}>{item}</option>)}</select></label><label>Date <input type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label><button className="secondary-button" onClick={() => clearDialog.current.showModal()}>Clear history</button></div>
+          <div className="history-table-scroll"><table className="history-table"><thead><tr><th>Session</th><th>Date</th><th>Duration</th><th>Status</th><th>Subject</th></tr></thead><tbody>
+          {items.map((record) => { const stats = calculateSessionStatistics(record); return <tr key={record.session_id}><td><details><summary>{record.session_title}</summary><div className="history-detail"><p>Break {format(stats.breakSeconds)} ? Paused {format(stats.pausedSeconds)}</p><p>Unverified focus {format(stats.unverifiedFocusSeconds)} ? Cycles {stats.completedFocusCycles}</p><p>Monitoring coverage {record.camera_enabled ? (stats.monitoringCoveragePercent?.toFixed(1) ?? "0") + "%" : "Unavailable"}</p>{record.camera_enabled && <p>Eye-closure events {stats.drowsinessEventCount}</p>}</div></details></td><td>{new Date(record.started_at).toLocaleDateString()}</td><td>{format(stats.activeFocusSeconds)}</td><td><span className="session-state">{record.status}</span></td><td>{record.subject_label || "?"}</td></tr>; })}
+          {!items.length && <tr><td colSpan="5">No sessions match these filters.</td></tr>}
+          </tbody></table></div>
+        </section>}
+        <dialog className="workspace-dialog" ref={clearDialog} aria-labelledby="clear-history-title"><h2 id="clear-history-title">Clear session history?</h2><p>Remove finished sessions from this browser session.</p><div className="control-actions"><button className="secondary-button" onClick={() => clearDialog.current.close()}>Keep history</button><button className="primary-link" onClick={() => { clearDialog.current.close(); study.clearHistory(); }}>Clear history</button></div></dialog>
+        <p className="privacy-note">Session history clears on reload or sign-out.</p>
     </div>;
 };
 
 export const Settings = () => (
     <div className="page-stack">
-        <PageHeading title="Settings" description="Manage temporary reminder, monitoring-quality and audio preferences for this application session." />
-        <section className="content-card">
-            <h2>Account</h2>
-            <p>Signed in as the account shown in the top bar.</p>
-        </section>
+        <PageHeading title="Settings" description="Manage your workspace, reminders, and audio." />
+        <div className="summary-grid"><section className="content-card"><h2>Appearance</h2><ThemeControl /></section>
+        <section className="content-card"><h2>Account</h2><p>Use the account menu to sign out. Profile editing is planned.</p></section>
+        <section className="content-card"><h2>Focus and camera</h2><p>Choose presets, set up calibration, and grant camera permission per focus interval.</p><Link className="text-link" to="/focus">Open Focus Workspace</Link></section>
+        <section className="content-card"><h2>Privacy</h2><p>Facial processing stays in this browser. Session history and reminder preferences are temporary.</p></section></div>
         <NotificationPreferences />
-        <p className="privacy-note">Notification preferences are temporary and reset when the application reloads. Persistent preferences are planned for Phase 8.</p>
     </div>
 );
 

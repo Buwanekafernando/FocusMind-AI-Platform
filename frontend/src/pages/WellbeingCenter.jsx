@@ -1,3 +1,5 @@
+import { HeartHandshake, Leaf } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useMemo, useState } from "react";
 import { SUPPORT_CATEGORIES, SUPPORT_MESSAGES } from "../data/supportMessages";
 import useNotifications from "../hooks/useNotifications";
@@ -31,20 +33,21 @@ const WellbeingCenter = () => {
             </header>
 
             <section className="content-card wellbeing-checkin" aria-labelledby="wellbeing-checkin-title">
-                <h2 id="wellbeing-checkin-title">Optional well-being check-in</h2>
+                <h2 id="wellbeing-checkin-title" className="icon-label"><HeartHandshake size={20} /> Optional well-being check-in</h2>
                 <p>This is a private, optional reflection. It is not a score or assessment, and your selection is not sent to a server or saved.</p>
                 <label>How are you feeling right now? <select value={checkin} onChange={(event) => setCheckin(event.target.value)}><option value="">Skip this check-in</option><option value="good">Feeling good</option><option value="okay">Feeling okay</option><option value="tired">Feeling tired</option><option value="stressed">Feeling stressed</option><option value="preferNot">Prefer not to answer</option></select></label>
                 <button className="secondary-button" disabled={!checkin} onClick={() => { setResponse(checkinCopy[checkin]); notifications.ingest({ id: `wellbeing-checkin-${Date.now()}`, type: "WELLBEING_CHECKIN_SUBMITTED", source: "optional-user-checkin", timestamp: Date.now(), metadata: { submitted: true } }); }}>View predefined support</button>
                 {response && <p role="status" className="wellbeing-response">{response}</p>}
             </section>
 
+            <div className="section-heading"><h2>Healthy study habits</h2><Link className="text-link" to="/settings">Reminder settings</Link></div>
             <div className="category-filters" aria-label="Support message categories">
-                <button className={selectedCategory === "all" ? "filter-button selected" : "filter-button"} onClick={() => setSelectedCategory("all")}>All</button>
+                <button className={selectedCategory === "all" ? "filter-button selected" : "filter-button"} aria-pressed={selectedCategory === "all"} onClick={() => setSelectedCategory("all")}>All</button>
                 {SUPPORT_CATEGORIES.map((category) => (
                     <button
                         key={category.id}
                         className={selectedCategory === category.id ? "filter-button selected" : "filter-button"}
-                        onClick={() => setSelectedCategory(category.id)}
+                        aria-pressed={selectedCategory === category.id} onClick={() => setSelectedCategory(category.id)}
                     >
                         {category.label}
                     </button>
@@ -62,7 +65,7 @@ const WellbeingCenter = () => {
             </section>
 
             <aside className="support-resources">
-                <h2>Support resources</h2>
+                <h2 className="icon-label"><Leaf size={18} /> Support resources</h2>
                 <p>FocusMind is a study productivity tool, not a mental health treatment service or a replacement for professional support.</p>
                 <p>If you need help, consider speaking with someone you trust or a qualified professional. If you are in immediate danger, contact local emergency services.</p>
             </aside>

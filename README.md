@@ -270,3 +270,17 @@ Use an authorized test account and camera only after explicit consent. Verify po
 10. Testing, optimization and deployment.
 
 Positive real-face inference, real webcam acceptance, actual target-device performance, false-alarm evaluation, calibration usability, and audio behavior remain pending for Phase 10. Do not treat the system as safety-critical. Manual MongoDB/JWT/backend verification and model-weight redistribution review also remain pending.
+
+## Product development review
+
+The UI foundation includes responsive navigation, a compact timer across workspace routes, local System/Light/Dark appearance, and a shared forest-green design. It uses Lucide React and serves Inter locally with its OFL notice. Dashboard totals and the Session History table come from the current browser session. Planned tasks, scheduling, and analytics have informational states. The account menu and authentication views use the existing authentication flow.
+
+### Verify the redesigned workspace
+
+1. Sign in to the local app and open Dashboard. Set a daily goal, start a focus session, and navigate back to Dashboard. Check that the top-bar timer advances. End the session and verify recent activity and Session History.
+2. In Focus Workspace, switch between presets and stopwatch. Confirm the countdown opens at the full minute, then try manual pause, resume, break, end, and cancel. Enter and exit Focus mode.
+3. Repeat the background checklist above. On a real device, minimize, switch applications, sleep and wake, and navigate back from a different page. Browser cache restoration and a hard reload differ because session state is in memory.
+4. Enable camera monitoring with consent. Verify the preview, MediaPipe readiness, eye state, audio test, five-second warning, and Resume Camera after returning from a hidden tab.
+5. At desktop, tablet, and phone widths, try collapsed and mobile navigation, notification dismissal, account menu, theme switching, the history filters, and the registration form. Check with keyboard navigation and reduced-motion enabled.
+
+Development stops here for review. Phase 7 is the separate persistence and account profile phase.

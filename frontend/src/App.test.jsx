@@ -38,8 +38,9 @@ describe('FocusMind application routes', () => {
 
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Focus Workspace' })).toHaveAttribute('href', '/focus');
-    expect(screen.getByRole('heading', { name: /welcome, student@example.com/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /welcome to focusmind/i })).toBeInTheDocument();
     expect(screen.getByText(/study time today/i)).toBeInTheDocument();
+    expect(screen.queryByText('student@example.com')).not.toBeInTheDocument();
     expect(getUserMedia).not.toHaveBeenCalled();
   });
 
@@ -53,6 +54,14 @@ describe('FocusMind application routes', () => {
     expect(screen.getByText(/camera is off. start a session first/i)).toBeInTheDocument();
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it("shows the active timer while using another workspace page", () => {
+    openRoute("/focus");
+    fireEvent.click(screen.getByRole("button", { name: "Start Session" }));
+    fireEvent.click(screen.getByRole("link", { name: "Dashboard", exact: true }));
+    expect(screen.getByRole("link", { name: "Open active focus session" })).toHaveAttribute("href", "/focus");
+    expect(screen.getByRole("heading", { name: "Welcome to FocusMind" })).toBeInTheDocument();
   });
 
   it('redirects retired chatbot paths to the Well-being Center', () => {
@@ -73,7 +82,7 @@ describe('FocusMind application routes', () => {
 
   it('provides a page foundation at every planned route', () => {
     const routes = [
-      ['/dashboard', /welcome, student@example.com/i],
+      ['/dashboard', /welcome to focusmind/i],
       ['/focus', 'Focus Workspace'],
       ['/tasks', 'Task Manager'],
       ['/planner', 'Study Planner'],

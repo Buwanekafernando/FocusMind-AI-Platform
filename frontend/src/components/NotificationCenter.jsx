@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { Bell } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useNotifications from "../hooks/useNotifications";
 
 const formatTimestamp = (value) => new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -29,12 +30,24 @@ function NotificationItem({ item }) {
 export default function NotificationCenter() {
   const { notifications, unreadCount, markAllRead, clearHistory } = useNotifications();
   const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  const trigger = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const handle = (event) => {
+      if (event.key === "Escape") { setOpen(false); trigger.current?.focus(); }
+      else if (event.type === "pointerdown" && !root.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("keydown", handle);
+    document.addEventListener("pointerdown", handle);
+    return () => { document.removeEventListener("keydown", handle); document.removeEventListener("pointerdown", handle); };
+  }, [open]);
   const [category, setCategory] = useState("all");
   const categories = useMemo(() => [...new Set(notifications.map((item) => item.category))], [notifications]);
   const visible = notifications.filter((item) => category === "all" || item.category === category);
-  return <div className="notification-center">
-    <button className="notification-bell" aria-expanded={open} aria-controls="notification-center-panel" onClick={() => setOpen((value) => !value)}>
-      <span aria-hidden="true">♢</span> Notifications <span className="notification-count" aria-label={`${unreadCount} unread`}>{unreadCount}</span>
+  return <div className="notification-center" ref={root}>
+    <button ref={trigger} className="notification-bell" aria-expanded={open} aria-controls="notification-center-panel" onClick={() => setOpen((value) => !value)}>
+      <Bell size={18} aria-hidden="true" /><span className="sr-only">Notifications</span> <span className="notification-count" aria-label={`${unreadCount} unread`}>{unreadCount}</span>
     </button>
     {open && <section className="notification-popover" id="notification-center-panel" aria-label="Notification center">
       <header><div><h2>Notifications</h2><p>{unreadCount} unread · temporary in-memory history</p></div><button className="notification-action" onClick={markAllRead} disabled={!unreadCount}>Mark all read</button></header>
