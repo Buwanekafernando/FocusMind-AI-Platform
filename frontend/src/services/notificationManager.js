@@ -6,7 +6,7 @@ const integerInRange = (value, min, max) => Number.isInteger(Number(value)) && N
 
 export function validateNotificationPreferences(input = {}) {
   const next = { ...DEFAULT_NOTIFICATION_PREFERENCES };
-  for (const key of ["enabled", "drowsiness", "breakReminders", "hydration", "eyeRelaxation", "stretching", "monitoringQuality", "wellbeingPrompts", "drowsinessAudioAllowed", "timerSoundsAllowed"]) {
+  for (const key of ["enabled", "planReminders", "drowsiness", "breakReminders", "hydration", "eyeRelaxation", "stretching", "monitoringQuality", "wellbeingPrompts", "drowsinessAudioAllowed", "timerSoundsAllowed"]) {
     if (key in input && typeof input[key] === "boolean") next[key] = input[key];
   }
   const intervals = { breakIntervalMinutes: [5, 240], hydrationIntervalMinutes: [10, 240], eyeRelaxationIntervalMinutes: [5, 120], stretchingIntervalMinutes: [10, 240] };

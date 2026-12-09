@@ -8,6 +8,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.database import get_collection
 from app.services.jwt_dependency import get_account
+from app.services.planner_service import session_occurrence
 from app.study_models import Identifier, SessionData, SessionStatus, SettingsPatch, HistoryCategory, HistoryConsent
 
 router = APIRouter(prefix="/api/study", tags=["Study"])
@@ -36,15 +37,18 @@ def verified_session_links(account, data):
             return None
         return get_collection(collection).find_one({**owner, "_id": ObjectId(identifier)})
 
+    occurrence = session_occurrence(account["_id"], data)
     task = lookup("tasks", data.task_id)
     subject = lookup("subjects", data.subject_id)
     expected_subject = lookup("subjects", task.get("subject_id")) if task else None
-    expected_id = str(expected_subject["_id"]) if expected_subject else None
+    expected_id = str(expected_subject["_id"]) if expected_subject else occurrence["spec"]["subject_id"] if occurrence else None
     if ((data.task_id and not task) or (data.subject_id and not subject)
             or (task and expected_id != data.subject_id)):
         raise HTTPException(409, {"code": "study_link_unavailable", "message": "The linked task or subject is unavailable."})
     category = lookup("categories", task.get("category_id")) if task else None
     return {
+        "occurrence_id": str(occurrence["_id"]) if occurrence else None,
+        "plan_title": occurrence["spec"]["title"] if occurrence else None,
         "task_id": data.task_id, "task_title": task["title"] if task else None,
         "subject_id": data.subject_id, "subject_name": subject["name"] if subject else None,
         "category_id": str(category["_id"]) if category else None, "category_name": category["name"] if category else None,
@@ -56,7 +60,7 @@ def session_response(record):
     links = record.get("verified_links", {})
     return {"session_id": record["session_id"], **data,
             "subject_label": links.get("subject_name") or data.get("subject_label"),
-            "task_title": links.get("task_title"), "category_label": links.get("category_name")}
+            "task_title": links.get("task_title"), "category_label": links.get("category_name"), "plan_title": links.get("plan_title")}
 
 
 @router.put("/sessions/{session_id}")
@@ -78,7 +82,7 @@ def save_session(session_id: Identifier, data: SessionData, account=Depends(get_
                     raise HTTPException(503, "Retry this session save") from None
         if "data" not in record:
             raise HTTPException(410, "This session was deleted")
-        if record["data"] != value:
+        if {"study_plan_revision": None, **record["data"]} != value:
             raise HTTPException(409, "This session identifier already has a different saved record")
     return session_response(record)
 
@@ -89,11 +93,13 @@ def list_sessions(
     status: SessionStatus | None = None, subject: str | None = Query(None, max_length=80),
     from_ms: int | None = Query(None, ge=0, le=253402300799999),
     before_ms: int | None = Query(None, ge=0, le=253402300799999),
-    task_id: Identifier | None = None, account=Depends(get_account),
+    task_id: Identifier | None = None, occurrence_id: Identifier | None = None, account=Depends(get_account),
 ):
     if from_ms is not None and before_ms is not None and from_ms >= before_ms:
         raise HTTPException(422, "Invalid session date range")
     where = {**session_filter(account), "data": {"$exists": True}}
+    if occurrence_id:
+        where["verified_links.occurrence_id"] = occurrence_id
     if task_id:
         where["verified_links.task_id"] = task_id
     if status:
@@ -154,8 +160,12 @@ def get_settings(account=Depends(get_account)):
 
 
 @router.patch("/settings")
-def update_settings(data: SettingsPatch, account=Depends(get_account)):
+def update_settings(data: SettingsPatch, goal_day: date | None = None, account=Depends(get_account)):
     values = data.model_dump(exclude_unset=True)
+    effective = (goal_day or date.today()).isoformat()
+    for key in ("dailyGoalMinutes", "weeklyGoalMinutes"):
+        if key in values:
+            values[f"goal_history.{key}.{effective}"] = values[key]
     notifications = values.pop("notifications", {})
     values.update({f"notifications.{key}": value for key, value in notifications.items()})
     if values:

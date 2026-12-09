@@ -80,7 +80,7 @@ describe('FocusMind application routes', () => {
     expect(screen.queryByText('Have some water')).not.toBeInTheDocument();
   });
 
-  it('provides a page foundation at every planned route', () => {
+  it('provides a page foundation at every planned route', async () => {
     const routes = [
       ['/dashboard', /welcome to focusmind/i],
       ['/focus', 'Focus Workspace'],
@@ -91,10 +91,10 @@ describe('FocusMind application routes', () => {
       ['/wellbeing', 'Well-being Center'],
       ['/settings', 'Settings'],
     ];
-    routes.forEach(([path, heading]) => {
+    for (const [path, heading] of routes) {
       const view = openRoute(path);
-      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
       view.unmount();
-    });
+    }
   });
 });

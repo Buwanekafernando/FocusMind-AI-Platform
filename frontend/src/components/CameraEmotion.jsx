@@ -62,13 +62,22 @@ export default function CameraEmotion() {
   const [focusMode, setFocusMode] = useState(false);
   const account = useAccountStudy();
   const [search] = useSearchParams();
-  const requestedTask = search.get("task");
+  const planId = search.get("plan");
+  const planQuery = useTaskQuery(planId && /^[a-f0-9]{24}$/.test(planId) ? `/api/planner/occurrences/${planId}` : null);
+  const plan = planQuery.data;
+  const [taskChoice, setTaskChoice] = useState(null);
+  const requestedTask = taskChoice?.planId === planId ? taskChoice.taskId : search.get("task");
   const selected = useTaskQuery(requestedTask && /^[a-f0-9]{24}$/.test(requestedTask) ? `/api/tasks/${requestedTask}` : null);
-  const linkedTask = selected.data?.status !== "completed" ? selected.data : null;
+  const linkedTask = selected.data && (planId ? plan?.tasks.some((task) => task.id === selected.data.id && !task.archived)
+    : selected.data.status !== "completed") ? selected.data : null;
   const [timerDraft, setTimerDraft] = useState(null);
-  const savedConfig = { ...DEFAULT_SESSION_CONFIG, ...account?.settings.focus };
-  const timerConfig = timerDraft ?? savedConfig;
-  const setTimerConfig = (update) => setTimerDraft((current) => update(current ?? savedConfig));
+  const recommendation = plan ? Math.min(7200, Math.max(1, Math.ceil(plan.remaining_seconds) || 300)) : null;
+  const savedConfig = { ...DEFAULT_SESSION_CONFIG, ...account?.settings.focus,
+    ...(plan && { mode: "custom", focusSeconds: recommendation, focusCycles: 1 }) };
+  const timerConfig = timerDraft?.planId === planId ? timerDraft.config : savedConfig;
+  const setTimerConfig = (update) => setTimerDraft((current) => ({
+    planId, config: update(current?.planId === planId ? current.config : savedConfig),
+  }));
   const videoRef = useRef(null);
   useEffect(() => {
     const video = videoRef.current;
@@ -84,17 +93,22 @@ export default function CameraEmotion() {
   const finishedSession = ["COMPLETED", "CANCELLED"].includes(phase);
 
   const configuring = ["READY", "COMPLETED", "CANCELLED"].includes(phase);
-  const canStart = !requestedTask || Boolean(linkedTask);
+  const canStart = (!requestedTask || Boolean(linkedTask)) && (!planId || Boolean(plan?.can_start));
   const currentTask = configuring ? linkedTask?.title : study.snapshot.config?.taskTitle;
-  const currentSubject = configuring ? linkedTask?.subject : study.snapshot.config?.subjectLabel;
+  const currentPlan = configuring ? plan?.title : study.snapshot.config?.studyPlanTitle;
+  const currentSubject = configuring ? (linkedTask?.subject ?? plan?.subject_name) : study.snapshot.config?.subjectLabel;
   const start = () => {
     if (!canStart) return;
-    const config = validateSessionConfig(linkedTask ? {
+    const label = linkedTask?.title || plan?.title;
+    const config = validateSessionConfig({
       ...timerConfig,
-      title: timerConfig.title === DEFAULT_SESSION_CONFIG.title ? linkedTask.title : timerConfig.title,
-      taskId: linkedTask.id, taskTitle: linkedTask.title, subjectId: linkedTask.subject_id, subjectLabel: linkedTask.subject ?? "",
-    } : timerConfig);
-    account?.updateSettings({ focus: studyFocusPreferences(config) });
+      title: label && timerConfig.title === DEFAULT_SESSION_CONFIG.title ? label : timerConfig.title,
+      taskId: linkedTask?.id ?? null, taskTitle: linkedTask?.title ?? "",
+      subjectId: linkedTask?.subject_id ?? plan?.subject_id ?? null,
+      subjectLabel: linkedTask || plan ? linkedTask?.subject ?? plan?.subject_name ?? "" : timerConfig.subjectLabel,
+      studyPlanOccurrenceId: plan?.id ?? null, studyPlanTitle: plan?.title ?? "", studyPlanRevision: plan?.link_revision ?? null,
+    });
+    if (!plan) account?.updateSettings({ focus: studyFocusPreferences(config) });
     begin(config);
   };
   const shownStopwatch = configuring ? timerConfig.mode === "stopwatch" : stopwatchMode;
@@ -115,7 +129,17 @@ export default function CameraEmotion() {
         </div>
         {study.snapshot.record && <p className="cycle-status">{study.snapshot.record.planned_focus_cycles ? `Cycle ${Math.min(study.snapshot.record.completed_focus_cycles + (active ? 1 : 0), study.snapshot.record.planned_focus_cycles)} of ${study.snapshot.record.planned_focus_cycles}` : "Stopwatch"} ? {study.snapshot.record.session_title}</p>}
       </div>
-      {currentTask && <p><strong>Task:</strong> {currentTask}{currentSubject && <> <span>Subject: {currentSubject}</span></>}</p>}
+      {currentPlan && <p><strong>Study plan:</strong> {currentPlan}</p>}
+      {(currentTask || currentSubject) && <p>{currentTask && <><strong>Task:</strong> {currentTask}</>}{currentSubject && <> <span>Subject: {currentSubject}</span></>}</p>}
+      {configuring && planId && !plan?.can_start && <p role="status">{planQuery.loading ? "Loading study plan..." : "This occurrence is unavailable or outside its study day."} <Link to="/focus">Continue without a plan</Link></p>}
+      {configuring && plan && <div className="focus-fields">
+        <label>Study plan task <select value={requestedTask ?? ""} onChange={(event) => setTaskChoice({ planId, taskId: event.target.value || null })}>
+          <option value="">Study the plan without a task</option>
+          {plan.tasks.filter((task) => !task.archived).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+        </select></label>
+        <p>Recommended timer {displayTime(recommendation * 1000)} ? Remaining plan target {displayTime(Math.ceil(plan.remaining_seconds) * 1000)}.</p>
+        <button type="button" className="secondary-button" onClick={() => setTimerConfig((value) => ({ ...value, mode: "custom", focusSeconds: recommendation, focusCycles: 1 }))}>Use recommended timer</button>
+      </div>}
       {configuring && requestedTask && !linkedTask && <p role="status">{selected.loading ? "Loading linked task?" : "This task is unavailable for a new focus session."} <Link to="/focus">Continue without a task</Link></p>}
       {configuring && <div className="session-setup">
         <h2>Session preset</h2>
@@ -123,8 +147,8 @@ export default function CameraEmotion() {
           <button type="button" key={mode} aria-pressed={timerConfig.mode === mode} onClick={() => setTimerConfig((value) => ({ ...value, ...(TIMER_PRESETS[mode] ?? {}), mode }))}><strong>{preset.label}</strong><small>{preset.focusSeconds ? `${preset.focusSeconds / 60} min` : mode === "custom" ? "Set duration" : "Count up"}</small></button>)}</div>
         <details className="focus-customization" open={timerConfig.mode === "custom" || undefined}><summary>Session settings</summary><div className="focus-fields">
         <label>Session title <input maxLength="80" value={timerConfig.title} onChange={(event) => setTimerConfig((value) => ({ ...value, title: event.target.value }))} /></label>
-        {!linkedTask && <label>Subject label (optional) <input maxLength="80" value={timerConfig.subjectLabel} onChange={(event) => setTimerConfig((value) => ({ ...value, subjectLabel: event.target.value }))} /></label>}
-        {timerConfig.mode !== "stopwatch" && <div className="timer-config-grid"><label>Focus minutes <input type="number" min="5" max="120" value={Math.round(timerConfig.focusSeconds / 60)} onChange={(event) => setTimerConfig((value) => ({ ...value, focusSeconds: Number(event.target.value) * 60 }))} /></label><label>Short break minutes <input type="number" min="1" max="30" value={Math.round(timerConfig.shortBreakSeconds / 60)} onChange={(event) => setTimerConfig((value) => ({ ...value, shortBreakSeconds: Number(event.target.value) * 60 }))} /></label><label>Long break minutes <input type="number" min="5" max="60" value={Math.round(timerConfig.longBreakSeconds / 60)} onChange={(event) => setTimerConfig((value) => ({ ...value, longBreakSeconds: Number(event.target.value) * 60 }))} /></label><label>Focus cycles <input type="number" min="1" max="12" value={timerConfig.focusCycles} onChange={(event) => setTimerConfig((value) => ({ ...value, focusCycles: Number(event.target.value) }))} /></label><label>Long break every cycles <input type="number" min="1" max="12" value={timerConfig.longBreakEvery} onChange={(event) => setTimerConfig((value) => ({ ...value, longBreakEvery: Number(event.target.value) }))} /></label></div>}
+        {!linkedTask && !plan && <label>Subject label (optional) <input maxLength="80" value={timerConfig.subjectLabel} onChange={(event) => setTimerConfig((value) => ({ ...value, subjectLabel: event.target.value }))} /></label>}
+        {timerConfig.mode !== "stopwatch" && <div className="timer-config-grid">{plan ? <label>Focus seconds <input type="number" min="1" max="7200" value={timerConfig.focusSeconds} onChange={(event) => setTimerConfig((value) => ({ ...value, focusSeconds: Number(event.target.value) }))} /></label> : <label>Focus minutes <input type="number" min="5" max="120" value={Math.round(timerConfig.focusSeconds / 60)} onChange={(event) => setTimerConfig((value) => ({ ...value, focusSeconds: Number(event.target.value) * 60 }))} /></label>}<label>Short break minutes <input type="number" min="1" max="30" value={Math.round(timerConfig.shortBreakSeconds / 60)} onChange={(event) => setTimerConfig((value) => ({ ...value, shortBreakSeconds: Number(event.target.value) * 60 }))} /></label><label>Long break minutes <input type="number" min="5" max="60" value={Math.round(timerConfig.longBreakSeconds / 60)} onChange={(event) => setTimerConfig((value) => ({ ...value, longBreakSeconds: Number(event.target.value) * 60 }))} /></label><label>Focus cycles <input type="number" min="1" max="12" value={timerConfig.focusCycles} onChange={(event) => setTimerConfig((value) => ({ ...value, focusCycles: Number(event.target.value) }))} /></label><label>Long break every cycles <input type="number" min="1" max="12" value={timerConfig.longBreakEvery} onChange={(event) => setTimerConfig((value) => ({ ...value, longBreakEvery: Number(event.target.value) }))} /></label></div>}
         <label><input type="checkbox" checked={timerConfig.completionSound} onChange={(event) => setTimerConfig((value) => ({ ...value, completionSound: event.target.checked }))} /> Play timer completion sound (enable audio below first)</label>
         <label><input type="checkbox" checked={timerConfig.autoBreakStart} onChange={(event) => setTimerConfig((value) => ({ ...value, autoBreakStart: event.target.checked }))} /> Start scheduled breaks automatically</label>
         <label><input type="checkbox" checked={timerConfig.autoNextFocus} onChange={(event) => setTimerConfig((value) => ({ ...value, autoNextFocus: event.target.checked }))} /> Start next focus interval automatically after breaks</label>

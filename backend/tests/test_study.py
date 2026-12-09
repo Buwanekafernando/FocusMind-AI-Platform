@@ -124,7 +124,7 @@ def payload(**changes):
         "created_at": 1000, "started_at": 1000, "ended_at": 3000, "active_focus_seconds": 2,
         "break_seconds": 0, "paused_seconds": 0, "unverified_focus_seconds": 0,
         "unverified_elapsed_seconds": 0, "elapsed_session_seconds": 2, "completed_focus_cycles": 0,
-        "subject_label": "Math [study]", "study_plan_occurrence_id": "plan-1",
+        "subject_label": "Math [study]",
         "focus_intervals": [{"interval_id": "focus-1", "started_at": 1000, "ended_at": 3000,
                              "active_seconds": 2, "status": "stopped"}],
         "daily_active_seconds": {"2026-01-01": 2}, **changes,

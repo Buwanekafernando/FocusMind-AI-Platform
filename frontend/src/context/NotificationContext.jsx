@@ -53,11 +53,11 @@ export function NotificationProvider({ children }) {
       const item = next.notifications[0];
       if (item && desktopOptIn.current && window.Notification?.permission === "granted"
           && (document.visibilityState === "hidden" || !document.hasFocus())
-          && ["drowsiness", "study-break", "hydration", "eye-relaxation", "stretching"].includes(item.category)) {
+          && ["drowsiness", "study-break", "hydration", "eye-relaxation", "stretching", "study-plan"].includes(item.category)) {
         try {
           const eyeWarning = item.category === "drowsiness";
           const notification = new window.Notification("FocusMind", {
-            body: eyeWarning ? "Take a short break" : "A study break or wellness reminder is available.",
+            body: eyeWarning ? "Take a short break" : item.category === "study-plan" ? "A study plan starts soon." : "A study break or wellness reminder is available.",
             tag: item.id,
             silent: true,
           });

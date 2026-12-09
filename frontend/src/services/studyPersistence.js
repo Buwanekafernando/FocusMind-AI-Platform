@@ -2,7 +2,7 @@ const sessionFields = [
   "session_title", "session_mode", "status", "created_at", "started_at", "ended_at",
   "active_focus_seconds", "break_seconds", "paused_seconds", "unverified_focus_seconds",
   "unverified_elapsed_seconds", "elapsed_session_seconds", "planned_focus_seconds",
-  "completed_focus_cycles", "task_id", "subject_id", "subject_label", "study_plan_occurrence_id",
+  "completed_focus_cycles", "task_id", "subject_id", "subject_label", "study_plan_occurrence_id", "study_plan_revision",
 ];
 const intervalFields = ["interval_id", "started_at", "ended_at", "active_seconds", "status"];
 const pick = (record, fields) => Object.fromEntries(fields.filter((field) => field in record).map((field) => [field, record[field]]));

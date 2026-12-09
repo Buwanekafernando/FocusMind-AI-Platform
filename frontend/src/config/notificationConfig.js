@@ -3,6 +3,7 @@ export const NOTIFICATION_EXPIRY_MS = 24 * 60 * 60 * 1000;
 export const MONITORING_QUALITY_SUSTAIN_MS = 10_000;
 export const DEFAULT_NOTIFICATION_PREFERENCES = Object.freeze({
   enabled: true,
+  planReminders: false,
   drowsiness: true,
   breakReminders: true,
   breakIntervalMinutes: 25,
@@ -24,6 +25,7 @@ export const NOTIFICATION_RULES = Object.freeze({
   drowsiness: { category: "drowsiness", priority: "high", cooldownMs: 30_000 },
   repeatedDrowsiness: { category: "drowsiness", priority: "high", cooldownMs: 30_000 },
   monitoringQuality: { category: "monitoring-quality", priority: "medium", cooldownMs: 60_000 },
+  planReminder: { category: "study-plan", priority: "medium", cooldownMs: 0 },
   studyBreak: { category: "study-break", priority: "medium", cooldownMs: 25 * 60_000 },
   hydration: { category: "hydration", priority: "low", cooldownMs: 60 * 60_000 },
   eyeRelaxation: { category: "eye-relaxation", priority: "low", cooldownMs: 20 * 60_000 },
@@ -36,6 +38,7 @@ export const NOTIFICATION_RULES = Object.freeze({
 });
 
 export const RECOMMENDATION_MESSAGES = Object.freeze({
+  planReminder: { title: "Study plan starts soon", message: "Open your study planner to review the upcoming session." },
   shortBreak: { title: "Study break", message: "You have been studying for 25 minutes. Consider taking a short break." },
   longBreak: { title: "Longer break", message: "You have been studying for a while. Consider taking a longer break or stretching if comfortable." },
   hydration: { title: "Water reminder", message: "Remember to drink some water if you need it." },

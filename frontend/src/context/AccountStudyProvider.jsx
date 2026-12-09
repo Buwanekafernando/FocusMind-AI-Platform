@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import AuthContext from "./AuthContext";
 import { AccountStudyContext } from "./accountStudyState";
 import api from "../services/api";
+import { localDateKey } from "../services/sessionController";
 import { studySessionPayload } from "../services/studyPersistence";
 
 const stale = (error) => error.code === "ERR_CANCELED";
@@ -65,7 +66,7 @@ export function AccountStudyProvider({ children }) {
   const saveWithoutLink = useCallback((id) => {
     const payload = pending.current.get(id);
     if (!payload || sending.current.has(id)) return;
-    const unlinked = { ...payload, task_id: null, subject_id: null, study_plan_occurrence_id: null };
+    const unlinked = { ...payload, task_id: null, subject_id: null, study_plan_occurrence_id: null, study_plan_revision: null };
     pending.current.set(id, unlinked);
     try { localStorage.setItem(storagePrefix + id, JSON.stringify(unlinked)); } catch { /* Retry in this tab. */ }
     setBlockedLinks((items) => Object.fromEntries(Object.entries(items).filter(([key]) => key !== id)));
@@ -86,7 +87,10 @@ export function AccountStudyProvider({ children }) {
       if (!Object.keys(changes).length) return;
       unsavedSettings.current = {};
       try {
-        await request({ method: "patch", url: `${studyApi}/settings`, data: changes });
+        const goalChanged = "dailyGoalMinutes" in changes || "weeklyGoalMinutes" in changes;
+        await request({ method: "patch", url: `${studyApi}/settings`, data: changes,
+          ...(goalChanged && { params: { goal_day: localDateKey(Date.now()) } }) });
+        if (goalChanged) reload();
         setNotice("");
       } catch (error) {
         const newer = unsavedSettings.current;
@@ -96,7 +100,7 @@ export function AccountStudyProvider({ children }) {
         if (!stale(error)) setNotice("Preferences could not be saved. Retry when connected.");
       }
     });
-  }, [accountId, request]);
+  }, [accountId, request, reload]);
 
   useEffect(() => {
     if (!accountId) return undefined;

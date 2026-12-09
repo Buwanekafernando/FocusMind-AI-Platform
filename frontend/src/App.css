@@ -368,3 +368,25 @@ body:has(.focus-workspace.focus-mode) .app-sidebar, body:has(.focus-workspace.fo
 
 .task-toolbar .task-check-filter { display: flex; align-items: center; gap: 6px; }
 .task-toolbar .task-check-filter input { width: auto; }
+
+/* Study Planner */
+.planner-calendar, .planner-card, .planner-dialog form { display: grid; gap: 12px; min-width: 0; }
+.planner-nav { flex-wrap: wrap; gap: 12px; }
+.planner-nav h2, .planner-card h3 { margin: 0; }
+.planner-day-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.planner-week-head { text-align: center; color: var(--muted); font-size: .83rem; }
+.planner-day { min-height: 70px; min-width: 0; display: grid; align-content: start; justify-items: start; gap: 3px;
+  background: var(--surface-soft); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 7px; text-align: left; }
+.planner-day[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.planner-day-count, .planner-cell-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; }
+.planner-warning { color: var(--accent); font-weight: 700; }
+.planner-dialog fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-width: 0; }
+.planner-dialog fieldset label:has(input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 5px; }
+.planner-dialog fieldset input[type="checkbox"] { width: auto; }
+.planner-weekdays { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) {
+  .planner-day-grid { gap: 3px; }
+  .planner-day { min-height: 44px; padding: 3px; }
+  .planner-cell-label { display: none; }
+  .planner-day-count { font-size: .65rem; }
+}

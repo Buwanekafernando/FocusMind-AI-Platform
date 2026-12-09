@@ -376,3 +376,45 @@ A future plan occurrence owns a list of task IDs. Validate each task and occurre
 3. Start two focus sessions from the same task. Verify the displayed task and subject, test one camera-free session and one with camera consent, and confirm that saving adds each session once. Expand linked sessions, retry a save after disconnecting, and delete one session from Session History to check that progress decreases.
 4. Finish a linked session and use **Mark Task Complete**. Delete a task and confirm the study records remain. Try saving an offline session after its task was deleted and check the explicit unlink option.
 5. At phone, tablet and desktop widths, test theme changes, tab navigation, the create/edit dialog and keyboard dismissal. Verify Dashboard shows actual saved task counts and focus shortcuts.
+
+
+## Phase 9 Study Planner
+
+Open [Study Planner](http://localhost:5173/planner). Use Day, Week, or Month, or enter a date directly. Task deadlines come from Task Manager. A scheduled plan has start and end times, including overnight blocks. A flexible plan uses the selected local day and is due at its next local midnight. Scheduled overlaps are advisory.
+
+New plans can repeat daily or on selected weekdays. Each series owns an IANA time zone and materialized, stable occurrence IDs. The backend uses `tzdata` on Windows. Spring-forward gaps move the requested wall time forward by the gap. Repeated fall-back times use the earlier instant. Occurrences retain UTC bounds and indicate an adjustment when a requested wall time moved. Install the current backend requirements before running the planner.
+
+### Storage and endpoints
+
+| Collection | Storage and indexes |
+|---|---|
+| `study_plans` | Owner-scoped schedule revisions, with unique owner/request ID and owner/first date indexes |
+| `study_plan_occurrences` | Owner-scoped calendar occurrences, with unique owner/series/slot plus owner/date/time, owner/task/date and owner/replacement-date indexes |
+| `study_sessions` | Existing session uniqueness plus owner/verified occurrence/start index |
+| `tasks` and `study_settings` | Task completion transitions and dated daily/weekly goal edits respectively |
+
+- `GET /api/planner/plans`, `POST /api/planner/plans` list and create schedules. Creation requires an `Idempotency-Key` header containing a 24-character lowercase hex identifier.
+- `GET/PATCH /api/planner/plans/{id}` and `POST /api/planner/plans/{id}/cancel` read, revise, or cancel a future series schedule.
+- `GET /api/planner/occurrences?first=YYYY-MM-DD&before=YYYY-MM-DD` lists occurrences and deadlines in an exclusive, at most 62-day range. Occurrences support pagination and status, subject, and task filters.
+- `GET/PATCH /api/planner/occurrences/{id}` read or edit one occurrence. The `cancel`, `complete`, `reopen`, `reschedule`, `carry-forward`, and `claim-reminder` actions are POST requests under that resource.
+- `GET /api/planner/summary?day=YYYY-MM-DD` returns daily achievements, upcoming plans and deadlines. `GET /api/study/sessions?occurrence_id={id}` filters using verified occurrence linkage.
+
+### Credit and history
+
+An occurrence can share existing tasks with other occurrences. Task-based and combined completion require at least one required task. Task completion stays explicit and independent of timer duration. For elapsed occurrences, task completion is evaluated from transitions before the occurrence cutoff. A later reopening does not change that earlier outcome. Archiving an incomplete required task leaves that requirement unmet. Manual completion and reopening are explicit.
+
+A focus session may link a plan occurrence and a linked task. The session subject comes from the selected task when assigned, otherwise from the plan. A launch may occur on the scheduled local day before the displayed start. A session that started before the cutoff may finish or save later and can still contribute verified time. Unverified focus is excluded. Deletion removes credit and recalculates automatic outcomes. A stale edit or invalid link offers an explicit unlinked save, while replay of an already accepted payload remains idempotent.
+
+Rescheduling and Carry Forward create one replacement and preserve the source occurrence. The replacement starts with zero credited time and a snapshot of the source's remaining target. A later save for the source updates only that occurrence. A source and replacement can each be inspected. Today's achievement aggregates by each occurrence's scheduled local date. Overall daily focus uses saved verified focus on the timer's recorded calendar date, independent of planner attribution.
+
+Plan reminders are opt-in and use the existing notification system. Scheduled occurrences can be claimed once in the 15 minutes before their start. Flexible plans do not have a start reminder. Desktop notifications require browser permission and a separate opt-in. Reminders can be delayed or missed when the application is closed or suspended.
+
+### Manual acceptance
+
+1. Create a flexible plan and a scheduled recurring plan. Associate shared tasks, create another task without leaving the plan editor, and confirm deadlines appear in all calendar views.
+2. Create overlapping scheduled plans. Confirm the warning allows saving. Edit a future series, inspect the original occurrences, and carry a missed or partial occurrence forward. Confirm its replacement starts with zero credited time.
+3. Start once from the plan alone and once with a linked task. Check the timer recommendation, override it, and save. Verify planner and task totals, retry an offline save, then delete a saved session and verify the credit is removed once.
+4. Exercise duration, required task, combined and manual completion. Reopen a task after an occurrence's cutoff and verify that earlier completion is preserved. Check Dashboard and Session History, then confirm another account cannot see the plans.
+5. Enable a scheduled reminder and optional browser delivery. Verify a single notification across two open tabs. Check the date controls, form labels, and dialog keyboard behavior across desktop and mobile layouts.
+
+Phase 10 can use stable occurrence IDs, original and replacement links, planned targets, verified session attribution, task completion transitions, dated goal edits, and outcome timestamps. There is no analytics dashboard change in Phase 9.

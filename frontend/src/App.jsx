@@ -1,5 +1,6 @@
+import PlannerReminders from "./components/PlannerReminders";
 import TaskManager from "./pages/TaskManager";
-import { useContext } from "react";
+import { lazy, Suspense, useContext } from "react";
 import AuthContext from "./context/AuthContext";
 import { AccountStudyProvider } from "./context/AccountStudyProvider";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
@@ -14,17 +15,18 @@ import WellbeingCenter from "./pages/WellbeingCenter";
 import {
   Dashboard,
   FocusWorkspace,
-  StudyPlanner,
   StudyAnalytics,
   SessionHistory,
   Settings,
 } from "./pages/WorkspacePages";
 import "./App.css";
 
+const StudyPlanner = lazy(() => import("./pages/StudyPlanner"));
+
 function AuthenticatedWorkspace() {
   const { token } = useContext(AuthContext);
   return <AccountStudyProvider key={token}>
-    <NotificationProvider><StudySessionProvider><MonitoringProvider><AppShell /></MonitoringProvider></StudySessionProvider></NotificationProvider>
+    <NotificationProvider><StudySessionProvider><MonitoringProvider><PlannerReminders /><AppShell /></MonitoringProvider></StudySessionProvider></NotificationProvider>
   </AccountStudyProvider>;
 }
 
@@ -39,7 +41,7 @@ function App() {
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/focus" element={<FocusWorkspace />} />
               <Route path="/tasks" element={<TaskManager />} />
-              <Route path="/planner" element={<StudyPlanner />} />
+              <Route path="/planner" element={<Suspense fallback={<p role="status">Loading study planner...</p>}><StudyPlanner /></Suspense>} />
               <Route path="/analytics" element={<StudyAnalytics />} />
               <Route path="/sessions" element={<SessionHistory />} />
               <Route path="/wellbeing" element={<WellbeingCenter />} />

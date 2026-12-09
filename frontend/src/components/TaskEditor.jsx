@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useAccountStudy } from "../context/accountStudyState";
 import { taskError, useTaskLabels } from "../hooks/useTaskQuery";
 
-export default function TaskEditor({ task, onClose }) {
+export default function TaskEditor({ task, onClose, onSaved }) {
   const account = useAccountStudy();
   const subjects = useTaskLabels("subjects").data?.items ?? [];
   const categories = useTaskLabels("categories").data?.items ?? [];
@@ -31,7 +31,8 @@ export default function TaskEditor({ task, onClose }) {
     setBusy(true);
     setError("");
     try {
-      await account.request({ method: task ? "patch" : "post", url: task ? `/api/tasks/${task.id}` : "/api/tasks", data });
+      const response = await account.request({ method: task ? "patch" : "post", url: task ? `/api/tasks/${task.id}` : "/api/tasks", data });
+      onSaved?.(response.data);
       account.reload();
       dialog.current?.close();
     } catch (error) {

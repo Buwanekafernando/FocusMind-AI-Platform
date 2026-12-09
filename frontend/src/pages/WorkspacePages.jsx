@@ -1,3 +1,4 @@
+import DashboardPlanner from "../components/PlannerSchedule";
 import { DashboardTasks } from "./TaskManager";
 import { ArrowRight, CalendarDays, ChartNoAxesColumnIncreasing, Clock3, Goal, Timer, Trophy } from "lucide-react";
 import { createElement, useEffect, useRef, useState } from "react";
@@ -50,6 +51,7 @@ export const Dashboard = () => {
           {weekly && study.overview && <p>{Math.floor(study.weeklyProgressSeconds / 60)} of {weekly} minutes this week</p>}
           {study.overviewError && <p role="status">Saved study totals are unavailable. <button className="secondary-button" onClick={account.reload}>Retry</button></p>}
         </section>}
+        <DashboardPlanner />
         <div className="dashboard-lower">
           <section className="content-card recent-activity"><div className="section-heading"><h2>Recent activity</h2><Link className="text-link" to="/sessions">View history <ArrowRight size={15} /></Link></div>
           {history.length ? <ul>{history.slice(0, 4).map((item) => <li key={item.session_id}><span><strong>{item.session_title}</strong><small>{new Date(item.started_at).toLocaleDateString()} ? {item.subject_label || "No subject"}</small></span><span>{formatTimer(calculateSessionStatistics(item).activeFocusSeconds * 1000)} ? {item.status}</span></li>)}</ul>
@@ -61,13 +63,6 @@ export const Dashboard = () => {
 
 export const FocusWorkspace = () => (
     <CameraEmotion />
-);
-
-export const StudyPlanner = () => (
-    <div className="page-stack">
-        <PageHeading title="Study Planner" description="Plan daily and weekly study schedules around your academic deadlines." />
-        <EmptyState title="Your planner is not set up yet">Scheduling and deadline management are planned for a later phase.</EmptyState>
-    </div>
 );
 
 export const StudyAnalytics = () => (
@@ -136,7 +131,7 @@ export const SessionHistory = () => {
           {items.map((record) => { const stats = calculateSessionStatistics(record);
             const live = study.history.find((item) => item.session_id === record.session_id);
             const monitoring = live?.camera_enabled ? calculateSessionStatistics(live) : null;
-            return <tr key={record.session_id}><td><details><summary>{record.session_title}</summary><div className="history-detail">{record.task_title && <p>Task {record.task_title}</p>}<p>Break {format(stats.breakSeconds)} ? Paused {format(stats.pausedSeconds)}</p><p>Unverified focus {format(stats.unverifiedFocusSeconds)} ? Cycles {stats.completedFocusCycles}</p>{monitoring && <>
+            return <tr key={record.session_id}><td><details><summary>{record.session_title}</summary><div className="history-detail">{record.task_title && <p>Task {record.task_title}</p>}{record.plan_title && <p>Study plan {record.plan_title}</p>}<p>Break {format(stats.breakSeconds)} ? Paused {format(stats.pausedSeconds)}</p><p>Unverified focus {format(stats.unverifiedFocusSeconds)} ? Cycles {stats.completedFocusCycles}</p>{monitoring && <>
               <p>Camera observation coverage {monitoring.monitoringCoveragePercent == null ? "?" : `${monitoring.monitoringCoveragePercent.toFixed(1)}%`} ? Valid eye-monitoring coverage {monitoring.eyeMonitoringCoveragePercent == null ? "?" : `${monitoring.eyeMonitoringCoveragePercent.toFixed(1)}%`}</p>
               <p>Eligible focus {format(monitoring.monitoringEligibleSeconds)} ? Camera observations {format(monitoring.validMonitoringSeconds)} ? Valid eye monitoring {format(monitoring.validEyeMonitoringSeconds)}</p>
               <p>Face present {format(monitoring.facePresentSeconds)} ? Monitoring interruptions {format(monitoring.monitoringInterruptedSeconds)} ? Eye-closure events {monitoring.drowsinessEventCount}</p>

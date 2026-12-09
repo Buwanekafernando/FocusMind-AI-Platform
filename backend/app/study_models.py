@@ -40,6 +40,7 @@ class SessionData(StrictInput):
     subject_id: Identifier | None = None
     subject_label: Annotated[str, Field(max_length=80)] | None = None
     study_plan_occurrence_id: Identifier | None = None
+    study_plan_revision: int | None = Field(default=None, ge=0)
     focus_intervals: list[FocusInterval] = Field(max_length=500)
     daily_active_seconds: dict[str, Seconds] = Field(max_length=370)
 
@@ -73,6 +74,7 @@ class SessionData(StrictInput):
 
 class NotificationSettings(StrictInput):
     enabled: bool = True
+    planReminders: bool = False
     drowsiness: bool = True
     breakReminders: bool = True
     hydration: bool = True

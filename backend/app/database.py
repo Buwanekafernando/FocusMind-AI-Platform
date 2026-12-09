@@ -34,6 +34,16 @@ def ensure_study_indexes(database):
             partialFilterExpression={"deleted_at": {"$type": "null"}}, name=f"{collection}_owner_active_name",
         )
 
+    sessions.create_index([("owner_id", 1), ("verified_links.occurrence_id", 1), ("data.started_at", -1)], name="study_owner_occurrence_started")
+    plans = database["study_plans"]
+    plans.create_index([("owner_id", 1), ("request_id", 1)], unique=True, name="planner_owner_request")
+    plans.create_index([("owner_id", 1), ("first_date", -1)], name="planner_owner_first")
+    occurrences = database["study_plan_occurrences"]
+    occurrences.create_index([("owner_id", 1), ("plan_id", 1), ("slot_key", 1)], unique=True, name="occurrence_owner_slot")
+    occurrences.create_index([("owner_id", 1), ("local_date", 1), ("start_ms", 1)], name="occurrence_owner_date")
+    occurrences.create_index([("owner_id", 1), ("spec.task_ids", 1), ("local_date", 1)], name="occurrence_owner_task_date")
+    occurrences.create_index([("owner_id", 1), ("replacement.local_date", 1)], name="occurrence_owner_replacement_date")
+
 
 def connect_database(settings: Settings) -> None:
     global client, db, face_emotion_collection, users_collection

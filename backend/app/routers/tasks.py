@@ -190,7 +190,7 @@ def change_task(account, task_id, original, changes, completion_action=None):
     now = utcnow()
     update = {"$set": {**changes, "updated_at": now}, "$inc": {"version": 1}}
     if completion_action:
-        update["$push"] = {"completion_events": {"$each": [{"action": completion_action, "at": now}], "$slice": -1000}}
+        update["$push"] = {"completion_events": {"action": completion_action, "at": now}}
     result = get_collection("tasks").find_one_and_update(
         {**task_query(account, task_id), "version": original["version"]},
         update, return_document=True,

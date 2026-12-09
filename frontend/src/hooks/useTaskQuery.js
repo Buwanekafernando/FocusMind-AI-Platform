@@ -23,7 +23,7 @@ export function useTaskQuery(url, params, allPages = false) {
             items.push(...response.data.items);
             hasMore = response.data.has_more;
           }
-          if (!controller.signal.aborted) setResult({ key, queryKey, data: { items } });
+          if (!controller.signal.aborted) setResult({ key, queryKey, data: { ...data, items } });
         } else if (!controller.signal.aborted) setResult({ key, queryKey, data });
       } catch {
         if (!controller.signal.aborted) setResult({ key, queryKey, error: true });

@@ -39,7 +39,7 @@ export function createStudySessionRecord(config, { id, createdAt, startedAt }) {
   const planned = config.mode === "stopwatch" ? null : config.focusSeconds * config.focusCycles;
   return {
     session_id: id, session_title: config.title, session_mode: config.mode,
-    subject_id: config.subjectId, subject_label: config.subjectLabel || null, task_id: config.taskId, study_plan_occurrence_id: config.studyPlanOccurrenceId,
+    subject_id: config.subjectId, subject_label: config.subjectLabel || null, task_id: config.taskId, study_plan_occurrence_id: config.studyPlanOccurrenceId, study_plan_revision: config.studyPlanRevision,
     status: "in-progress", created_at: createdAt, started_at: startedAt, ended_at: null,
     planned_focus_seconds: planned, active_focus_seconds: 0, paused_seconds: 0,
     break_seconds: 0, interrupted_seconds: 0, unverified_focus_seconds: 0, unverified_elapsed_seconds: 0, elapsed_session_seconds: 0,

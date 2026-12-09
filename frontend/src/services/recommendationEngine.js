@@ -5,7 +5,7 @@ export const APPLICATION_EVENT_TYPES = Object.freeze([
   "MONITORING_RECOVERED", "STUDY_DURATION_REACHED", "SESSION_STARTED", "SESSION_PAUSED", "SESSION_RESUMED",
   "SESSION_COMPLETED", "SESSION_CANCELLED", "WELLBEING_CHECKIN_SUBMITTED",
   "FOCUS_INTERVAL_STARTED", "FOCUS_INTERVAL_COMPLETED", "BREAK_STARTED", "BREAK_COMPLETED", "BREAK_SKIPPED", "STUDY_GOAL_REACHED",
-  "TASK_DEADLINE_APPROACHING", "TASK_OVERDUE", "TASK_COMPLETED",
+  "STUDY_PLAN_UPCOMING", "TASK_DEADLINE_APPROACHING", "TASK_OVERDUE", "TASK_COMPLETED",
 ]);
 
 const validTimestamp = (value) => Number.isFinite(value) && value >= 0;
@@ -22,6 +22,7 @@ const getMessage = (ruleId) => RECOMMENDATION_MESSAGES[ruleId];
 const enabledFor = (ruleId, preferences) => {
   if (!preferences.enabled) return false;
   if (ruleId === "drowsiness" || ruleId === "repeatedDrowsiness") return preferences.drowsiness;
+  if (ruleId === "planReminder") return preferences.planReminders;
   if (ruleId === "studyBreak") return preferences.breakReminders;
   if (ruleId === "hydration") return preferences.hydration;
   if (ruleId === "eyeRelaxation") return preferences.eyeRelaxation;
@@ -83,6 +84,7 @@ export class RecommendationEngine {
       PROLONGED_EYE_CLOSURE: [event.metadata.repeated === true ? "repeatedDrowsiness" : "drowsiness"],
       REPEATED_EYE_CLOSURE: ["repeatedDrowsiness"],
       MONITORING_UNAVAILABLE: ["monitoringQuality"], MONITORING_QUALITY_LOW: ["monitoringQuality"],
+      STUDY_PLAN_UPCOMING: ["planReminder"],
       WELLBEING_CHECKIN_SUBMITTED: ["wellbeing"], SESSION_COMPLETED: ["sessionCompleted"],
       FOCUS_INTERVAL_COMPLETED: ["focusIntervalCompleted"], BREAK_COMPLETED: ["breakCompleted"], STUDY_GOAL_REACHED: ["studyGoalReached"],
     };
